@@ -836,6 +836,50 @@ $script:CheckCatalog = [ordered]@{
         Title = 'Windows Recall can save snapshots of the screen'
         Description = 'The Recall feature of Copilot+ PCs is installed and no policy keeps it off (Turn off saving snapshots for use with Recall, DisableAIDataAnalysis; Allow Recall to be enabled, AllowRecallEnablement). Recall saves pictures of the screen every few seconds and their text in a database of the user''s profile: whatever was on the screen, passwords, messages and customer data included, becomes searchable, and infostealers already target that database.'
         Remediation = 'Where the organization does not want it, set the policies "Turn off saving snapshots for use with Recall" (DisableAIDataAnalysis = 1) and "Allow Recall to be enabled" (AllowRecallEnablement = 0), or remove the Recall feature (Dism /Online /Disable-Feature /FeatureName:Recall).' }
+    secure_boot_ca_2023_missing = @{ Category = 'Disk and Boot'; Severity = 'Medium'; Mitre = 'T1542.003'; Needs = @('boot'); Roles = $script:AllRoles
+        Title = 'Secure Boot certificates of 2023 not installed'
+        Description = 'Secure Boot is on, but the 2023 certificates that replace the ones of 2011 have not reached this host (UEFICA2023Status is not Updated and WindowsUEFICA2023Capable is not 2). The Microsoft certificates of 2011 expire in 2026 (the KEK and UEFI CA in June, the Windows Production PCA in October). A host that has not moved to the 2023 chain keeps booting, but can no longer receive new boot manager and Secure Boot database updates, and the revocations that stop BlackLotus-class bootkits (CVE-2023-24932) depend on that chain: a host on the old chain stays open to a bootkit that runs before Windows and its security tools.'
+        Remediation = 'Install the latest cumulative update and let Windows deploy the certificates (the servicing task runs on its own on managed devices; set the AvailableUpdates value to 0x5944 to start it by hand, per Microsoft''s Secure Boot certificate guidance), restart twice, and check that UEFICA2023Status reads Updated. A firmware that rejects the update needs an OEM firmware update first.' }
+    developer_secrets_on_disk = @{ Category = 'Credential Protection'; Severity = 'Medium'; Mitre = 'T1552.001'; Needs = @('credentialExposure'); Roles = $script:AllRoles
+        Title = 'Cloud and developer secrets kept in clear in a profile'
+        Description = 'A user profile holds files where cloud and developer tools keep a long-lived secret in clear: AWS access keys, Azure CLI tokens or service principal secrets, Google Cloud credentials, Kubernetes credentials, Docker registry logins, Git credentials, npm, PyPI, GitHub CLI or Terraform tokens, an SSH private key without a passphrase. These are the first files an infostealer or a malicious package (the npm worms of 2025 among them) reads, and one stolen key reaches the cloud account from anywhere. Only the kind of secret is recorded: never the file content. High when three or more kinds are there.'
+        Remediation = 'Replace long-lived keys with short-lived sign-in (SSO, aws sso login, az login with a device, workload identity), keep tokens in the Windows credential store or a secret manager, protect SSH keys with a passphrase or an agent, rotate every secret that sat in clear, and delete the old files.' }
+    event_log_cleared = @{ Category = 'Logging'; Severity = 'High'; Mitre = 'T1070.001'; Needs = @('eventIndicators'); Roles = $script:AllRoles
+        Title = 'An event log was cleared recently'
+        Description = 'The Security log (event 1102) or another log, the System log most of all (event 104), was cleared in the last 90 days. Clearing logs is what an intruder does to hide what was done, and an administrator seldom has a reason to. The snapshot records how many times and when, never who or why. The Security log can be read only with administrator rights: a standard-user collection judges the System log alone and says so. High for the Security log, Medium for the System log.'
+        Remediation = 'Find out who cleared it and why (the 1102 event names the account; forwarded copies of the log, if any, still hold what was removed), treat an unexplained clearing as a possible intrusion, and forward the logs off the host so that clearing them locally does not erase the trail.' }
+    defender_recent_detection = @{ Category = 'Antivirus'; Severity = 'Medium'; Mitre = 'T1204.002'; Needs = @('eventIndicators'); Roles = $script:AllRoles
+        Title = 'Defender detected malware, or was switched off, in the last 30 days'
+        Description = 'The Microsoft Defender log holds malware detections (event 1116) or events that say real-time protection or scanning was turned off (5001, 5010, 5012) in the last 30 days. A detection is not a compromise (Defender usually removes the file), but a host that keeps detecting is a host something keeps reaching, and a protection that was switched off is what malware does first. High when an action failed (1118, 1119) or protection was switched off. Only counts and dates are recorded, not the threat or the file.'
+        Remediation = 'Open Windows Security > Protection history and Event Viewer > Microsoft-Windows-Windows Defender/Operational, check that each detection was removed, find how the file arrived, and run a full scan. For protection switched off, find who or what did it (tamper protection stops most causes).' }
+    service_install_suspicious = @{ Category = 'Persistence'; Severity = 'High'; Mitre = 'T1543.003'; Needs = @('eventIndicators'); Roles = $script:AllRoles
+        Title = 'A service was installed from a place a service does not belong'
+        Description = 'The System log records (event 7045) a service installed in the last 30 days whose program is in a folder users can write to, on a network share (remote service creation: PsExec, Impacket, Cobalt Strike), a command interpreter or script host, or has the name of a remote execution tool. Installing a service is how lateral movement and persistence run code as SYSTEM, and the service often removes itself afterwards, so the log is the only trace. Only the service name, the date and the reasons are kept, not the program or the account.'
+        Remediation = 'Find who installed it and from where (event 7045 and the logon events around it), check the host for what it ran, and treat the account used as compromised until shown otherwise.' }
+    adcs_ca_weak_config = @{ Category = 'Credential Protection'; Severity = 'High'; Mitre = 'T1649'; Needs = @('adcs'); Roles = @('server', 'dc')
+        Title = 'Certification authority settings that allow certificate escalation'
+        Description = 'The certification authority on this host has a setting that lets a low-privileged account obtain a certificate for someone else, and a certificate is a credential that survives a password reset. EDITF_ATTRIBUTESUBJECTALTNAME2 (ESC6) lets any requester name any subject alternative name; the missing IF_ENFORCEENCRYPTICERTREQUEST flag (ESC11) lets requests through RPC without encryption, which can be relayed; the SID security extension disabled for the whole CA (ESC16, OID 1.3.6.1.4.1.311.25.2 in DisableExtensionList) removes the strong certificate mapping; the web enrollment pages (ESC8) accept NTLM over HTTP unless HTTPS and Extended Protection are required. ESC6 and ESC16 are High, ESC11 Medium, web enrollment Medium.'
+        Remediation = 'Clear EDITF_ATTRIBUTESUBJECTALTNAME2 (certutil -setreg policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2), set IF_ENFORCEENCRYPTICERTREQUEST (certutil -setreg CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTREQUEST), remove 1.3.6.1.4.1.311.25.2 from DisableExtensionList, restart Certificate Services, and where web enrollment stays, require HTTPS with Extended Protection for Authentication or remove the role.' }
+    kernel_dma_protection_off = @{ Category = 'System Hardening'; Severity = 'Low'; Mitre = 'T1200'; Needs = @('credentialProtection'); Roles = @('workstation', 'server')
+        Title = 'Kernel DMA Protection not available'
+        Description = 'Windows reports that Kernel DMA Protection is not among the security features of this host (Win32_DeviceGuard AvailableSecurityProperties has no 3). Without it, a device plugged into a Thunderbolt or other external PCIe port can read and write memory before anyone signs in, which defeats BitLocker without a PIN and Credential Guard. It depends on the hardware (IOMMU, Intel VT-d or AMD-Vi) and on the firmware setting; virtual machines are not judged.'
+        Remediation = 'Turn on VT-d / IOMMU and Kernel DMA Protection in the firmware, update the firmware, and set the policy "Enumeration policy for external devices incompatible with Kernel DMA Protection" to Block all where the hardware supports it. Hardware without support needs its external ports disabled in firmware.' }
+    persistence_startup_hook = @{ Category = 'Persistence'; Severity = 'Medium'; Mitre = 'T1547'; Needs = @('loadPoints'); Roles = $script:AllRoles
+        Title = 'Startup hook in cmd AutoRun, a screen saver, Active Setup or the user environment'
+        Description = 'A program runs from one of the startup points that autorun lists miss: the AutoRun value of the Command Processor (run by every cmd.exe, machine-wide or per user), a screen saver that is not a Windows one (SCRNSAVE.EXE: a .scr is an executable that runs when the user is idle), an Active Setup component whose program is unsigned, missing or in a folder users can write to (it runs once for every user at logon), or a .NET profiler named in a user''s own environment (it loads into every .NET program that user starts). Each is a documented persistence technique and none shows in Task Scheduler, Run keys or services. Severity follows the evidence: High for an unsigned program, one in a user-writable folder or a suspicious command.'
+        Remediation = 'Remove the AutoRun value, the SCRNSAVE.EXE value or the Active Setup component (or the profiler variables) unless the organization put it there, and look for the program it started and for how the value was written.' }
+    psmodulepath_writable = @{ Category = 'Privilege Escalation'; Severity = 'Medium'; Mitre = 'T1574'; Needs = @('loadPoints', 'acl'); Roles = $script:AllRoles
+        Title = 'A folder in the machine PSModulePath is writable by users'
+        Description = 'A folder listed in the machine PSModulePath (the places PowerShell looks for modules) can be written to by non-administrators. PowerShell loads a module automatically the first time one of its commands is used, so a module placed there with the name of a common one is imported by the next PowerShell session of an administrator, a scheduled task or a service, and runs with its rights. Judged only on the folders of the machine variable; per-user paths are not.'
+        Remediation = 'Remove the folder from the machine PSModulePath or take write rights away from Users and Authenticated Users (icacls <folder> /remove:g Users); install modules only under Program Files, where only administrators write.' }
+    remote_registry_running = @{ Category = 'Remote Access'; Severity = 'Low'; Mitre = 'T1112'; Needs = @('services'); Roles = $script:AllRoles
+        Title = 'Remote Registry service running or set to start on its own'
+        Description = 'The Remote Registry service lets a remote account with administrator rights read and write the registry over the network. Credential dumping tools (secretsdump and its relatives) use it to reach the SAM and SECURITY hives, and it is a quiet way to plant persistence on another host. It is disabled by default on Windows 11 and on current servers: it is on because someone enabled it or because a management tool needs it. Medium on a domain controller.'
+        Remediation = 'Disable the service (Set-Service RemoteRegistry -StartupType Disabled; Stop-Service RemoteRegistry) unless a management tool the organization uses needs it, and limit who may reach it (the winreg pipe permissions) where it must stay.' }
+    restrict_remote_sam_missing = @{ Category = 'Credential Protection'; Severity = 'Low'; Mitre = 'T1087.001'; Needs = @('credentialProtection'); Roles = $script:AllRoles
+        Title = 'Remote calls to the local account database not restricted'
+        Description = 'The policy "Network access: Restrict clients allowed to make remote calls to SAM" (RestrictRemoteSAM) is not set, so any authenticated user can ask the host, over the network, who the local users and administrators are (SAMR enumeration, the call BloodHound and net.exe use). The CIS benchmarks ask for it to be limited to administrators (O:BAG:BAD:(A;;RC;;;BA)). It does not stop an attacker who already has administrator rights, but it ends the free map of local accounts that makes lateral movement faster.'
+        Remediation = 'Set the policy "Network access: Restrict clients allowed to make remote calls to SAM" to O:BAG:BAD:(A;;RC;;;BA) (Security Settings > Local Policies > Security Options), or write that value to HKLM\SYSTEM\CurrentControlSet\Control\Lsa\RestrictRemoteSAM.' }
     dns_cleartext_resolver = @{ Category = 'Network Exposure'; Severity = 'Medium'; Mitre = 'T1557'; Cis = '18.6.4.1 (L1)'; Needs = @('dns'); Roles = $script:AllRoles
         Title = 'DNS queries go to a public resolver in clear'
         Description = 'A network adapter sends its DNS queries to a public resolver (8.8.8.8, 1.1.1.1, a provider''s DNS...) in plain UDP: no DNS over HTTPS is set for that server and Windows does not upgrade it by itself, or the DoH policy prohibits DoH (CIS 18.6.4.1 expects Allow DoH or higher). Every network on the way, a hotel or public Wi-Fi included, sees each name the host looks up and can answer in its place, sending the user to a phishing copy of a site or a fake update server. Resolvers on the internal network (the domain''s DNS, the router) are not judged: that is how organizations work, and their own forwarding is out of the host''s sight. Medium on workstations, which move between networks; Low elsewhere.'
@@ -1237,6 +1281,17 @@ $script:CheckAttacks = [ordered]@{
     local_account_dormant = 'Account takeover nobody notices: an unused local account is reused for logon and no owner misses it, no password change is ever due.'
     defender_service_disabled = 'Malware runs unchecked while the host looks protected: the antimalware service is stopped, so nothing scans, although the settings still read as configured.'
     credential_guard_no_lock = 'Credential theft after one registry write: without the UEFI lock, code running as SYSTEM turns Credential Guard off and takes the hashes and tickets at the next boot.'
+    secure_boot_ca_2023_missing = 'Bootkit that runs before Windows: a host that stays on the expired 2011 certificate chain cannot receive the revocations that stop BlackLotus-class bootkits.'
+    developer_secrets_on_disk = 'Infostealer or malicious package: the keys and tokens of the cloud account are read from the profile and used from anywhere, with no password and no second factor.'
+    event_log_cleared = 'Defense evasion: the intruder removes the trail of what was done, so what the logs would have shown is gone.'
+    defender_recent_detection = 'A host something keeps reaching: repeated detections point to an infection path that is still open, and a protection switched off is the first thing malware does.'
+    service_install_suspicious = 'Lateral movement and persistence as SYSTEM: PsExec, Impacket and Cobalt Strike install a service to run code, and often remove it afterwards.'
+    adcs_ca_weak_config = 'Domain takeover with a certificate (ESC6, ESC8, ESC11, ESC16): a low-privileged account obtains a certificate for an administrator and authenticates as them, past password resets.'
+    kernel_dma_protection_off = 'Physical attack: a device on an external port reads memory and keys before the operating system and its protections are up.'
+    persistence_startup_hook = 'Persistence nobody lists: a cmd AutoRun, a screen saver, an Active Setup stub or a profiler variable starts the attacker''s program at every logon, unseen by the usual autorun views.'
+    psmodulepath_writable = 'Privilege escalation by module hijack: a module planted in a writable module folder is loaded by an administrator''s PowerShell session or a scheduled task.'
+    remote_registry_running = 'Credential dumping and lateral movement over the network: the SAM and SECURITY hives are read, and persistence written, through the remote registry.'
+    restrict_remote_sam_missing = 'Free reconnaissance: any authenticated user lists the local accounts and administrators of the host (SAMR), and picks the accounts to attack.'
 }
 foreach ($t in @($script:CheckAttacks.Keys)) { if ($script:CheckCatalog.Contains($t)) { $script:CheckCatalog[$t]['Attacks'] = $script:CheckAttacks[$t] } }
 
@@ -1378,6 +1433,11 @@ $script:RiskyListenPorts = @{
     'tcp/21' = 'FTP'; 'tcp/23' = 'Telnet'; 'udp/69' = 'TFTP'; 'udp/161' = 'SNMP'; 'tcp/1433' = 'SQL Server'; 'tcp/1521' = 'Oracle'
     'tcp/3306' = 'MySQL'; 'tcp/5432' = 'PostgreSQL'; 'tcp/5900' = 'VNC'; 'tcp/5901' = 'VNC'; 'tcp/6379' = 'Redis'
     'tcp/9200' = 'Elasticsearch'; 'tcp/11211' = 'Memcached'; 'udp/11211' = 'Memcached'; 'tcp/27017' = 'MongoDB'
+    # Services that run commands or models for whoever reaches them, with no login by default: the Docker
+    # API in clear, a local AI model server (Ollama, LM Studio), notebooks, and the cluster APIs. Only
+    # a listener on an address other than loopback is reported.
+    'tcp/2375' = 'Docker API (no TLS)'; 'tcp/11434' = 'Ollama'; 'tcp/1234' = 'LM Studio'; 'tcp/8888' = 'Jupyter'
+    'tcp/5984' = 'CouchDB'; 'tcp/2379' = 'etcd'; 'tcp/6443' = 'Kubernetes API'; 'tcp/10250' = 'kubelet'
 }
 $script:WorkstationOnlyListenPorts = @{ 'tcp/5985' = 'WinRM over HTTP' }
 
@@ -3138,6 +3198,23 @@ function Invoke-HostChecks {
         if (-not $Snapshot.powershell.PSObject.Properties['moduleLoggingNames']) { $extra['powershell_module_logging_no_modules'] = 'snapshot from an older collector: field not collected' }
         if (-not $Snapshot.powershell.PSObject.Properties['transcriptionDir']) { $extra['powershell_transcription_no_dir'] = 'snapshot from an older collector: field not collected' }
     }
+    # Fields the 3.5 collector added: a snapshot from an older one says so instead of reading as clean.
+    $oldNote = 'snapshot from an older collector: field not collected'
+    if ($Snapshot.boot -and -not $Snapshot.boot.PSObject.Properties['secureBootServicing']) { $extra['secure_boot_ca_2023_missing'] = $oldNote }
+    if ($Snapshot.credentialProtection) {
+        $cpx = $Snapshot.credentialProtection
+        if (-not $cpx.PSObject.Properties['securityPropertiesAvailable']) { $extra['kernel_dma_protection_off'] = $oldNote }
+        elseif ($null -eq $cpx.securityPropertiesAvailable) { $extra['kernel_dma_protection_off'] = 'Device Guard status (Win32_DeviceGuard) not readable' }
+        if (-not $cpx.PSObject.Properties['restrictRemoteSam']) { $extra['restrict_remote_sam_missing'] = $oldNote }
+    }
+    if ($Snapshot.credentialExposure -and -not $Snapshot.credentialExposure.PSObject.Properties['devSecrets']) { $extra['developer_secrets_on_disk'] = $oldNote }
+    if ($Snapshot.loadPoints -and -not $Snapshot.loadPoints.PSObject.Properties['activeSetup']) { $extra['persistence_startup_hook'] = $oldNote; $extra['psmodulepath_writable'] = $oldNote }
+    $eix = $Snapshot.eventIndicators
+    if ($eix) {
+        if ($eix.securityLogCleared.readable -eq $false -and $eix.systemLogCleared.readable -eq $false) { $extra['event_log_cleared'] = 'the event logs could not be read (the Security log needs an administrator)' }
+        if ($eix.defender.readable -eq $false) { $extra['defender_recent_detection'] = 'the Defender event log could not be read' }
+        if ($eix.serviceInstalls.readable -eq $false) { $extra['service_install_suspicious'] = 'the System event log could not be read' }
+    }
     # The per-user Office settings are read from the loaded profiles only.
     if ($Snapshot.loadPoints -and [int]$Snapshot.loadPoints.userHivesRead -eq 0) {
         $extra['office_vba_object_model_trusted'] = 'no user profile loaded (the Office settings are per user)'
@@ -3188,6 +3265,8 @@ function Invoke-HostChecks {
         'loadpoints' = { Invoke-LoadPointChecks $Snapshot $Config $can $role }
         'tamper'     = { Invoke-TamperChecks $Snapshot $Config $can $role }
         'surface'    = { Invoke-SurfaceChecks $Snapshot $Config $can $role }
+        'events'     = { Invoke-EventChecks $Snapshot $Config $can $role }
+        'adcs'       = { Invoke-AdcsChecks $Snapshot $Config $can $role }
     }
     foreach ($g in $groups.Keys) {
         # One broken group becomes a warning, not a lost report.
@@ -3239,6 +3318,13 @@ function Invoke-CredentialChecks {
         $lvl = if ("$($c.lmCompatibilityLevel)" -match '^\d+$') { [int]"$($c.lmCompatibilityLevel)" } else { $null }
         $eff = if ($null -eq $lvl) { 3 } else { $lvl }
         if ($eff -lt 5) { Add-Finding -Type 'ntlm_weak_lmcompat' -Object 'LmCompatibilityLevel' -Found "$eff$(if ($null -eq $lvl) { ' (not set)' })" -Expected '5' -Detail "Level $eff$(if ($null -eq $lvl) { ' (not set, Windows default)' })." }
+    }
+    if ((& $can 'restrict_remote_sam_missing') -and $c.PSObject.Properties['restrictRemoteSam'] -and -not "$($c.restrictRemoteSam)".Trim()) {
+        Add-Finding -Type 'restrict_remote_sam_missing' -Object 'RestrictRemoteSAM' -Found 'not set' -Expected 'O:BAG:BAD:(A;;RC;;;BA)' -Detail 'RestrictRemoteSAM is not set: any authenticated user can list the local accounts and administrators over the network.'
+    }
+    # Win32_DeviceGuard AvailableSecurityProperties: 3 is DMA protection. Virtual machines have none.
+    if ((& $can 'kernel_dma_protection_off') -and $null -ne $c.securityPropertiesAvailable -and -not ("$($S.host.model) $($S.host.manufacturer)" -match '(?i)virtual|vmware|kvm|qemu|hyper-v|xen|bochs|parallels') -and @($c.securityPropertiesAvailable | ForEach-Object { "$_" }) -notcontains '3') {
+        Add-Finding -Type 'kernel_dma_protection_off' -Object 'Kernel DMA Protection' -Found 'not available' -Expected 'available (IOMMU on, firmware setting on)' -Detail "Win32_DeviceGuard lists the security features $(@($c.securityPropertiesAvailable) -join ', ') (3 is DMA protection): a device on an external port can reach memory before Windows is up."
     }
     if ((& $can 'anonymous_sam_enum') -and "$($c.restrictAnonymousSam)" -eq '0') {
         Add-Finding -Type 'anonymous_sam_enum' -Object 'RestrictAnonymousSAM' -Found '0' -Expected '1' -Detail 'RestrictAnonymousSAM = 0.'
@@ -3406,6 +3492,19 @@ function Invoke-DiskChecks {
         if ("$($bt.firmware)" -eq 'BIOS') { Add-Finding -Type 'secure_boot_off' -Object 'Firmware' -Detail 'Legacy BIOS boot: Secure Boot unavailable.' }
         elseif ($bt.secureBootEnabled -eq $false) { Add-Finding -Type 'secure_boot_off' -Object 'Firmware' -Detail 'UEFI with Secure Boot disabled.' }
     }
+    # Secure Boot on, but the 2023 certificate chain not (yet) in place. Judged only where Secure Boot
+    # runs: the host without it is secure_boot_off.
+    if ((& $can 'secure_boot_ca_2023_missing') -and $bt -and $bt.secureBootEnabled -eq $true -and $bt.secureBootServicing) {
+        $sv = $bt.secureBootServicing
+        $st = "$($sv.uefiCa2023Status)".Trim()
+        $cap = ConvertTo-Int64OrNull $sv.uefiCa2023Capable
+        if ($st -ne 'Updated' -and $cap -ne 2) {
+            $err = ConvertTo-Int64OrNull $sv.uefiCa2023Error
+            $stText = if ($st) { $st } else { 'not set' }
+            $capText = if ($null -eq $cap) { 'not set' } else { "$cap" }
+            Add-Finding -Type 'secure_boot_ca_2023_missing' -Object 'Secure Boot certificates' -Found "UEFICA2023Status = $stText, WindowsUEFICA2023Capable = $capText" -Expected 'UEFICA2023Status = Updated (capable = 2)' -Detail "The 2023 Secure Boot certificates are not in place: UEFICA2023Status = $stText, WindowsUEFICA2023Capable = $capText$(if ($err) { ", error code $err" }). The 2011 certificates expire in 2026 and the revocations against BlackLotus-class bootkits depend on the new chain."
+        }
+    }
 }
 
 function Invoke-NetworkChecks {
@@ -3472,6 +3571,12 @@ function Invoke-NetworkChecks {
             $fromAnywhere = $listen -match '^(0\.0\.0\.0|\*|::)[/:]'
             $sev = if ($toSelf) { 'Medium' } elseif ($fromAnywhere) { 'High' } else { 'High' }
             Add-Finding -Type 'network_port_proxy' -Object "portproxy $($p.protocol) $listen" -Severity $sev -Found "forwards to $connect" -Expected 'no forwarding rule' -Detail "$($p.family) $($p.protocol): connections to $listen are forwarded to $connect$(if ($fromAnywhere) { ', from any address' })$(if ($toSelf) { '. The target is this host itself (a local relay)' })."
+        }
+    }
+    if (& $can 'remote_registry_running') {
+        $rr = @($S.services | Where-Object { $_ -and "$($_.name)" -ieq 'RemoteRegistry' }) | Select-Object -First 1
+        if ($rr -and ("$($rr.state)" -eq 'Running' -or "$($rr.startMode)" -eq 'Auto')) {
+            Add-Finding -Type 'remote_registry_running' -Object 'service: RemoteRegistry' -Severity $(if ($role -eq 'dc') { 'Medium' } else { 'Low' }) -Found "$($rr.state), start mode $($rr.startMode)" -Expected 'Disabled' -Detail "The Remote Registry service is $($rr.state) with start mode $($rr.startMode): administrators of other hosts (and tools that use their credentials) can read and write this registry over the network."
         }
     }
     $r = $S.remoteAccess
@@ -4801,6 +4906,19 @@ $script:EdrProducts = @(
     @{ Key = 'Cylance'; Name = 'Cylance'; Services = @('CylanceSvc'); Display = 'Cylance' }
     @{ Key = 'Bitdefender'; Name = 'Bitdefender GravityZone'; Services = @('EPSecurityService'); Display = 'Bitdefender Endpoint Security' }
     @{ Key = 'Huntress'; Name = 'Huntress'; Services = @('HuntressAgent'); Display = 'Huntress' }
+    @{ Key = 'Kaspersky'; Name = 'Kaspersky Endpoint Security'; Services = @('AVP', 'KAVFS', 'klnagent'); Display = 'Kaspersky' }
+    @{ Key = 'Malwarebytes'; Name = 'Malwarebytes Endpoint Protection / EDR'; Services = @('MBAMService', 'MBEndpointAgent'); Display = 'Malwarebytes' }
+    @{ Key = 'Webroot'; Name = 'Webroot / OpenText Endpoint Protection'; Services = @('WRSVC', 'WRCoreService'); Display = 'Webroot' }
+    @{ Key = 'WithSecure'; Name = 'WithSecure / F-Secure Elements'; Services = @('FSMA', 'F-Secure Hoster'); Display = 'WithSecure|F-Secure' }
+    @{ Key = 'CiscoSecureEndpoint'; Name = 'Cisco Secure Endpoint (AMP)'; Services = @('CiscoAMP', 'immunetprotect'); Display = 'Cisco AMP|Cisco Secure Endpoint|Immunet' }
+    @{ Key = 'FortiEDR'; Name = 'Fortinet FortiEDR'; Services = @('FortiEDRCollector', 'FortiEDR Collector Service'); Display = 'FortiEDR' }
+    @{ Key = 'Tanium'; Name = 'Tanium Client'; Services = @('Tanium Client'); Display = '^Tanium' }
+    @{ Key = 'CheckPoint'; Name = 'Check Point Harmony Endpoint'; Services = @('EPWD', 'Check Point Endpoint Security'); Display = 'Check Point (Harmony )?Endpoint|Harmony Endpoint' }
+    @{ Key = 'Panda'; Name = 'WatchGuard / Panda Adaptive Defense'; Services = @('PandaAetherAgent', 'PSANHost'); Display = 'Panda (Adaptive|Aether|Security)|WatchGuard EPDR' }
+    @{ Key = 'Rapid7'; Name = 'Rapid7 Insight Agent (Velociraptor)'; Services = @('ir_agent'); Display = 'Rapid7 Insight Agent' }
+    @{ Key = 'Avast'; Name = 'Avast / AVG / Gen Business'; Services = @('avast! Antivirus', 'AVG Antivirus', 'AvastWscReporter'); Display = '^(Avast|AVG) ' }
+    @{ Key = 'Norton'; Name = 'Norton / Gen Digital'; Services = @('Norton Security', 'N360', 'NortonSecurity'); Display = '^Norton ' }
+    @{ Key = 'DeepInstinct'; Name = 'Deep Instinct'; Services = @('DeepInstinct'); Display = 'Deep Instinct' }
 )
 
 # The executables of Microsoft Defender and of the EDR products above, as an application control
@@ -4816,7 +4934,9 @@ $script:SecurityAgentBinaries = @(
     'xagt.exe', 'mfefire.exe', 'mfemms.exe', 'mcshield.exe', 'ekrn.exe', 'egui.exe',
     'ccsvchst.exe', 'smc.exe', 'elastic-endpoint.exe', 'elastic-agent.exe',
     'cybereasonactiveprobe.exe', 'minionhost.exe', 'cylancesvc.exe', 'cylanceui.exe',
-    'epsecurityservice.exe', 'epprotectedservice.exe', 'bdagent.exe', 'huntressagent.exe', 'huntressrio.exe'
+    'epsecurityservice.exe', 'epprotectedservice.exe', 'bdagent.exe', 'huntressagent.exe', 'huntressrio.exe',
+    'avp.exe', 'mbamservice.exe', 'mbamtray.exe', 'wrsa.exe', 'fsma.exe', 'sfc.exe', 'fortiedr.exe', 'fortiedrcollector.exe',
+    'taniumclient.exe', 'cptray.exe', 'pandaagent.exe', 'psanhost.exe', 'ir_agent.exe', 'avastsvc.exe', 'avgsvc.exe', 'nortonsecurity.exe', 'deepinstinct.exe'
 )
 
 # The EDR agents a host has, from its list of services. Each entry has a Key, a Name, a State (running
@@ -4972,6 +5092,18 @@ $script:RemoteAccessTools = @(
     @{ Key = 'Action1'; Name = 'Action1'; Service = '^A1Agent$|^Action1'; Software = '^Action1 Agent' }
     @{ Key = 'Kaseya'; Name = 'Kaseya VSA'; Service = '^Kaseya Agent'; Software = '^Kaseya Agent' }
     @{ Key = 'N-able'; Name = 'N-able (SolarWinds MSP)'; Service = '^N-able|^Advanced Monitoring Agent'; Software = '^(N-able|Advanced Monitoring Agent)' }
+    @{ Key = 'ToDesk'; Name = 'ToDesk'; Service = '^ToDesk'; Software = '^ToDesk\b' }
+    @{ Key = 'UltraViewer'; Name = 'UltraViewer'; Service = '^UltraViewer'; Software = '^UltraViewer\b' }
+    @{ Key = 'HopToDesk'; Name = 'HopToDesk'; Service = '^HopToDesk'; Software = '^HopToDesk\b' }
+    @{ Key = 'Sunlogin'; Name = 'Sunlogin (AweSun)'; Service = '^(Sunlogin|SunloginClient|AweSun)'; Software = '^(Sunlogin|AweSun)' }
+    @{ Key = 'Pulseway'; Name = 'Pulseway'; Service = '^Pulseway'; Software = '^Pulseway\b' }
+    @{ Key = 'Datto'; Name = 'Datto RMM (CentraStage)'; Service = '^(CagService|Datto RMM|CentraStage)'; Software = '^(Datto RMM|CentraStage)' }
+    @{ Key = 'Syncro'; Name = 'Syncro'; Service = '^(Syncro|SyncroLive)'; Software = '^Syncro\b' }
+    @{ Key = 'TacticalRMM'; Name = 'Tactical RMM'; Service = '^(tacticalrpc|tacticalagent|Tactical RMM)'; Software = '^Tactical RMM' }
+    @{ Key = 'Level'; Name = 'Level.io'; Service = '^Level$|^level-agent'; Software = '^Level\b.*Agent' }
+    @{ Key = 'DWService'; Name = 'DWService'; Service = '^DWAgent'; Software = '^DWAgent' }
+    @{ Key = 'ManageEngine'; Name = 'ManageEngine UEMS / Desktop Central agent'; Service = '^(ManageEngine UEMS|ManageEngine Desktop Central|DesktopCentral)'; Software = '^ManageEngine (UEMS|Desktop Central)' }
+    @{ Key = 'Iperius'; Name = 'Iperius Remote'; Service = '^Iperius'; Software = '^Iperius Remote' }
 )
 # Log shipping agents, by service name or display name.
 $script:LogAgentServices = '(?i)^(SplunkForwarder|splunkd|Elastic Agent|winlogbeat|nxlog|WazuhSvc|OssecSvc|AzureMonitorAgent|HealthService|WinCollect|graylog-sidecar|fluent-bit|SnareCore|datadogagent|sumo-collector|scsm|ir_agent|cribl)$|Splunk Universal Forwarder|Elastic Agent|Winlogbeat|NXLog|Wazuh|Azure Monitor Agent|WinCollect|Graylog Sidecar|Fluent Bit|Snare|Datadog Agent|Sumo Logic|LogRhythm|Rapid7 Insight|ArcSight'
@@ -5023,6 +5155,12 @@ function Invoke-ExposureChecks {
         foreach ($p in @($ce.psHistory | Where-Object { $_ -and [int]$_.lines -gt 0 })) {
             if (& $can 'powershell_history_secrets') {
                 Add-Finding -Type 'powershell_history_secrets' -Object "profile: $($p.profile)" -Detail "$($p.lines) line(s) of ConsoleHost_history.txt look like they hold a secret: $(@($p.kinds) -join ', ')."
+            }
+        }
+        foreach ($d in @($ce.devSecrets | Where-Object { $_ -and @($_.kinds).Count -gt 0 })) {
+            if (& $can 'developer_secrets_on_disk') {
+                $k = @($d.kinds)
+                Add-Finding -Type 'developer_secrets_on_disk' -Object "profile: $($d.profile)" -Severity $(if ($k.Count -ge 3) { 'High' } else { 'Medium' }) -Found "$($k.Count) kind(s) of secret in clear" -Expected 'none' -Detail "$($k.Count) kind(s) of secret kept in clear in the profile: $($k -join ', ')."
             }
         }
     }
@@ -5248,6 +5386,9 @@ $script:SuspiciousCommandPatterns = @(
     @{ Re = '(?i)\bcertutil(\.exe)?["'']?\s+.*-(urlcache|decode|decodehex)\b'; Why = 'certutil downloading or decoding' }
     @{ Re = '(?i)\bbitsadmin(\.exe)?["'']?\s+.*/(transfer|addfile)\b'; Why = 'bitsadmin downloading' }
     @{ Re = '(?i)\b(wscript|cscript)(\.exe)?["'']?\s+.*\\(users|programdata|temp|appdata)\\[^"]*\.(js|jse|vbs|vbe|wsf)\b'; Why = 'a script run from a user-writable folder' }
+    @{ Re = '(?i)\b(chrome|msedge|brave|vivaldi|opera)(\.exe)?["'']?\s+.*--remote-debugging-(port|pipe)\b'; Why = 'a browser started with its debugging port open (how an infostealer reads the session)' }
+    @{ Re = '(?i)\bwmic(\.exe)?["'']?\s+.*\bprocess\s+call\s+create\b'; Why = 'wmic starting a process' }
+    @{ Re = '(?i)\bforfiles(\.exe)?["'']?\s+.*/c\s+["'']?(cmd|powershell|pwsh|mshta|rundll32)\b'; Why = 'forfiles used to start another program' }
 )
 
 function Get-DllSeverity {
@@ -5451,6 +5592,46 @@ function Invoke-LoadPointChecks {
                 $where = if ([int]$m.missingLevels -eq 0) { "in $($m.existingFolder), which exists" } else { "$($m.missingLevels) missing folder(s) below $($m.existingFolder)" }
                 Add-Finding -Type 'autostart_target_missing' -Object $obj -Severity $(if ("$($m.source)" -eq 'autorun') { 'Medium' } else { 'High' }) -Detail "$($m.executable) does not exist; it can be created $where by $text."
             }
+        }
+    }
+
+    # Startup points that autorun lists miss: cmd AutoRun, screen savers, Active Setup, a user's own
+    # .NET profiler variables, and the machine PSModulePath.
+    $lx = $S.loadPoints
+    if ($lx -and (& $can 'persistence_startup_hook')) {
+        $userPath = $script:UserWritablePathPattern
+        foreach ($c in @($lx.cmdAutoRun | Where-Object { $_ -and "$($_.command)".Trim() })) {
+            $where = if ("$($c.scope)" -eq 'user') { "of $($c.user)" } else { 'machine-wide' }
+            $susp = @($script:SuspiciousCommandPatterns | Where-Object { -not $_.Weak -and "$($c.command)" -match $_.Re }).Count -gt 0
+            Add-Finding -Type 'persistence_startup_hook' -Object "cmd.exe AutoRun ($($c.scope)$(if ($c.user) { ": $($c.user)" }))" -Severity $(if ($susp) { 'High' } else { 'Medium' }) -Found "$($c.command)" -Expected 'no AutoRun command' -Detail "The Command Processor AutoRun value $where runs $($c.command) at the start of every cmd.exe."
+        }
+        foreach ($sc in @($lx.screensavers | Where-Object { $_ -and "$($_.path)".Trim() })) {
+            $stock = ("$($sc.path)" -match '(?i)^[a-z]:\\windows\\(system32|syswow64)\\[^\\]+\.scr$') -and (Test-StockSigner $sc)
+            if ($stock) { continue }
+            $bad = ($sc.exists -ne $true) -or ("$($sc.status)" -ne 'Valid') -or ("$($sc.path)" -match $userPath)
+            Add-Finding -Type 'persistence_startup_hook' -Object "screen saver: $($sc.user)" -Severity $(if ($bad -and $sc.exists -eq $true) { 'High' } elseif ($sc.exists -ne $true) { 'Low' } else { 'Medium' }) -Found "$($sc.path)" -Expected 'a Windows screen saver, or none' -Detail "The screen saver of $($sc.user) is $($sc.path) ($(if ($sc.exists -eq $true) { Get-SignerText $sc } else { 'the file does not exist' }))$(if ($sc.active -eq $true) { ', and the screen saver is on' }): a .scr is a program that runs when the user is idle."
+        }
+        foreach ($as in @($lx.activeSetup | Where-Object { $_ -and -not $_.inWindows -and "$($_.executable)" -match '^[a-zA-Z]:\\' })) {
+            $susp = @($script:SuspiciousCommandPatterns | Where-Object { -not $_.Weak -and "$($as.stubPath)" -match $_.Re }).Count -gt 0
+            $writable = "$($as.executable)" -match $userPath
+            if (-not ($susp -or $writable -or $as.exists -eq $false -or ($as.exists -eq $true -and "$($as.status)" -ne 'Valid'))) { continue }
+            $why = @(); if ($susp) { $why += 'the command downloads or decodes code' }; if ($writable) { $why += 'the program is in a folder users can write to' }
+            if ($as.exists -eq $false) { $why += 'the program does not exist' } elseif ($as.exists -eq $true -and "$($as.status)" -ne 'Valid') { $why += "the program is not validly signed ($(Get-SignerText $as))" }
+            Add-Finding -Type 'persistence_startup_hook' -Object "Active Setup: $($as.component)" -Severity $(if ($susp -or $writable -or $as.exists -eq $true) { 'High' } else { 'Low' }) -Found "$($as.stubPath)" -Expected 'a signed program of a vendor, or no component' -Detail "The Active Setup component $($as.component) runs $($as.stubPath) once for every user at logon: $($why -join '; ')."
+        }
+        foreach ($pe in @($lx.userProfilerEnv | Where-Object { $_ })) {
+            Add-Finding -Type 'persistence_startup_hook' -Object "profiler variables: $($pe.user)" -Severity $(if ($pe.exists -eq $true -and "$($pe.status)" -eq 'Valid' -and $pe.signer) { 'Medium' } else { 'High' }) -Found 'COR_ENABLE_PROFILING = 1 in the user environment' -Expected 'not set' -Detail "$($pe.user) has a .NET profiler switched on in their own environment$(if ($pe.dll) { ": $($pe.dll) ($(if ($pe.exists -eq $true) { Get-SignerText $pe } else { 'the file does not exist' }))" }): it loads into every .NET program that user starts."
+        }
+    }
+    if ($lx -and (& $can 'psmodulepath_writable')) {
+        $adminSids = @{}; foreach ($m in @($S.localAccounts.administrators | Where-Object { $_ })) { $adminSids["$($m.sid)"] = $true }
+        $names = @{}; foreach ($u in @($S.localAccounts.users | Where-Object { $_ })) { $names["$($u.sid)"] = "$($u.name)" }
+        foreach ($e in @($lx.psModulePath | Where-Object { $_ })) {
+            $w = @($e.writableBy | Where-Object { $_ -and -not $adminSids.ContainsKey("$($_.sid)") })
+            if ($w.Count -eq 0) { continue }
+            $who = (@($w | ForEach-Object { "$(if ($names.ContainsKey("$($_.sid)")) { $names["$($_.sid)"] } else { Get-SidLabel "$($_.sid)" }) ($($_.rights))" } | Select-Object -Unique) -join '; ')
+            $broad = @($w | Where-Object { "$($_.sid)" -in 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-11' }).Count -gt 0
+            Add-Finding -Type 'psmodulepath_writable' -Object "module folder: $($e.dir)" -Severity $(if ($broad) { 'High' } else { 'Medium' }) -Found "writable by $who" -Expected 'writable by administrators only' -Detail "$($e.dir) is in the machine PSModulePath and $who may create files in it: a module placed there is loaded by the next PowerShell session of an administrator."
         }
     }
 
@@ -5770,6 +5951,71 @@ function Invoke-TamperChecks {
         if ("$($hd.recall.disableAiDataAnalysis)" -ne '1' -and "$($hd.recall.allowRecallEnablement)" -ne '0') {
             Add-Finding -Type 'recall_snapshots_enabled' -Object 'Windows Recall' -Found 'feature enabled, no policy' -Expected 'DisableAIDataAnalysis = 1 or AllowRecallEnablement = 0' -Detail 'The Recall feature is enabled and no policy keeps snapshots off.'
         }
+    }
+}
+
+# What the event logs say happened lately (cleared logs, Defender events, services installed from
+# odd places) and the settings of a certification authority. Both read snapshot sections that hold
+# counts, dates and flags only.
+function Invoke-EventChecks {
+    param($S, $Config, $can, $role)
+    $ei = $S.eventIndicators
+    if (-not $ei) { return }
+    if (& $can 'event_log_cleared') {
+        foreach ($row in @(@($ei.securityLogCleared, 'Security log', 'High', 'Security', '1102'), @($ei.systemLogCleared, 'System log', 'Medium', 'System', '104'))) {
+            $c = $row[0]
+            if (-not $c -or [int]$c.count -le 0) { continue }
+            $when = if ($c.lastUtc) { ", the last time $(ConvertTo-UtcText $c.lastUtc)" } else { '' }
+            Add-Finding -Type 'event_log_cleared' -Object $row[1] -Severity $row[2] -Found "cleared $([int]$c.count) time(s)" -Expected 'never cleared' -Detail "The $($row[3]) log was cleared $([int]$c.count) time(s) in the last $([int]$c.windowDays) days (event $($row[4]))$when."
+        }
+    }
+    if (& $can 'defender_recent_detection') {
+        $d = $ei.defender
+        if ($d -and $d.readable -ne $false) {
+            if ([int]$d.detections -gt 0) {
+                $failed = [int]$d.actionFailed
+                Add-Finding -Type 'defender_recent_detection' -Object "Defender detections ($([int]$d.windowDays) days)" -Severity $(if ($failed -gt 0) { 'High' } else { 'Medium' }) -Found "$([int]$d.detections) detection(s)$(if ($failed -gt 0) { ", $failed action(s) failed" })" -Expected 'none, or each one removed and explained' -Detail "Defender logged $([int]$d.detections) malware detection(s) in the last $([int]$d.windowDays) days$(if ($d.lastDetectionUtc) { ", the last $(ConvertTo-UtcText $d.lastDetectionUtc)" })$(if ($failed -gt 0) { "; $failed event(s) say it could not take the action" })."
+            }
+            $passive = $S.defender -and $S.defender.amRunningMode -and "$($S.defender.amRunningMode)" -notmatch '(?i)^normal$'
+            if ([int]$d.protectionOff -gt 0 -and -not $passive) {
+                Add-Finding -Type 'defender_recent_detection' -Object "Defender protection switched off ($([int]$d.windowDays) days)" -Severity 'High' -Found "$([int]$d.protectionOff) event(s)" -Expected 'none' -Detail "Defender logged $([int]$d.protectionOff) event(s) saying real-time protection or scanning was turned off in the last $([int]$d.windowDays) days$(if ($d.lastProtectionOffUtc) { ", the last $(ConvertTo-UtcText $d.lastProtectionOffUtc)" })."
+            }
+        }
+    }
+    if (& $can 'service_install_suspicious') {
+        $seen = @{}
+        foreach ($x in @($ei.serviceInstalls.suspicious | Where-Object { $_ -and $_.name })) {
+            $obj = "service: $($x.name)"
+            if ($seen.ContainsKey($obj)) { continue }
+            $seen[$obj] = $true
+            Add-Finding -Type 'service_install_suspicious' -Object $obj -Found "installed $(ConvertTo-UtcText $x.atUtc)" -Expected 'a service installed by the organization' -Detail "The System log shows this service installed $(ConvertTo-UtcText $x.atUtc) (event 7045): $(@($x.reasons) -join '; ')."
+        }
+    }
+}
+
+function Invoke-AdcsChecks {
+    param($S, $Config, $can, $role)
+    $a = $S.adcs
+    if (-not $a -or -not (& $can 'adcs_ca_weak_config')) { return }
+    $cas = @($a.cas | Where-Object { $_ })
+    $n = 0
+    foreach ($ca in $cas) {
+        $n++
+        $tag = if ($cas.Count -gt 1) { " (CA $n)" } else { '' }
+        $edit = ConvertTo-Int64OrNull $ca.editFlags
+        if ($null -ne $edit -and ($edit -band 0x40000) -ne 0) {
+            Add-Finding -Type 'adcs_ca_weak_config' -Object "CA setting: EDITF_ATTRIBUTESUBJECTALTNAME2$tag" -Severity 'High' -Found 'set' -Expected 'not set' -Detail "EditFlags = 0x$('{0:X}' -f $edit) has EDITF_ATTRIBUTESUBJECTALTNAME2 (ESC6): a requester can name any subject alternative name, an administrator's included, in a request for any template that allows enrollment."
+        }
+        $ifl = ConvertTo-Int64OrNull $ca.interfaceFlags
+        if ($null -ne $ifl -and ($ifl -band 0x200) -eq 0) {
+            Add-Finding -Type 'adcs_ca_weak_config' -Object "CA setting: IF_ENFORCEENCRYPTICERTREQUEST$tag" -Severity 'Medium' -Found "InterfaceFlags = 0x$('{0:X}' -f $ifl)" -Expected 'flag 0x200 set' -Detail "InterfaceFlags = 0x$('{0:X}' -f $ifl) lacks IF_ENFORCEENCRYPTICERTREQUEST (ESC11): the CA accepts certificate requests over RPC without encryption, where the authentication can be relayed."
+        }
+        if (@($ca.disableExtensionList | Where-Object { "$_" -match '1\.3\.6\.1\.4\.1\.311\.25\.2' }).Count -gt 0) {
+            Add-Finding -Type 'adcs_ca_weak_config' -Object "CA setting: SID security extension disabled$tag" -Severity 'High' -Found '1.3.6.1.4.1.311.25.2 in DisableExtensionList' -Expected 'extension not disabled' -Detail "DisableExtensionList holds 1.3.6.1.4.1.311.25.2 (ESC16): every certificate this CA issues lacks the SID security extension, so strong certificate mapping cannot tie it to an account."
+        }
+    }
+    if ($a.webEnrollment -eq $true -and $cas.Count -gt 0) {
+        Add-Finding -Type 'adcs_ca_weak_config' -Object 'CA web enrollment' -Severity 'Medium' -Found 'installed' -Expected 'removed, or HTTPS with Extended Protection' -Detail 'The Certification Authority Web Enrollment pages are installed (ESC8). Whether the site requires HTTPS and Extended Protection for Authentication cannot be read from the host: without them it accepts NTLM over HTTP, which can be relayed to obtain a certificate.'
     }
 }
 

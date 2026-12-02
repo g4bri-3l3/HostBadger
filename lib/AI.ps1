@@ -130,7 +130,10 @@ function New-HostPseudonymizer {
             foreach ($u in @($s.credentialExposure.unattendFiles | Where-Object { $_ })) { & $add $u.path 'PATH' }
             foreach ($g in @($s.credentialExposure.gppFiles | Where-Object { $_ })) { & $add $g.path 'PATH' }
             foreach ($ph in @($s.credentialExposure.psHistory | Where-Object { $_ })) { & $add $ph.profile 'USER' }
+            foreach ($ds in @($s.credentialExposure.devSecrets | Where-Object { $_ })) { & $add $ds.profile 'USER' }
         }
+        # Services installed from odd places (System log): the name of the service.
+        if ($s.eventIndicators) { foreach ($x in @($s.eventIndicators.serviceInstalls.suspicious | Where-Object { $_ })) { & $add $x.name 'SERVICE' } }
         # Browser extensions: the users their profiles belong to, and the names of extensions that did not
         # come from a public store (an in-house extension names its company).
         if ($s.browserExtensions) {
@@ -198,6 +201,13 @@ function New-HostPseudonymizer {
             }
             foreach ($j in @($lp.bitsJobs | Where-Object { $_ })) { & $add $j.name 'BITS'; & $addAccount $j.owner; & $add $j.notifyCmdLine 'PATH' }
             foreach ($m in @($lp.missingTargets | Where-Object { $_ })) { & $add $m.name $(if ("$($m.source)" -eq 'service') { 'SERVICE' } else { 'TASK' }); & $add $m.executable 'PATH' }
+            # Startup hooks: the commands, programs and users of cmd AutoRun, screen savers, Active Setup,
+            # per-user profiler variables, and the module folders users can write to.
+            foreach ($c in @($lp.cmdAutoRun | Where-Object { $_ })) { & $add $c.command 'PATH'; & $add $c.user 'USER' }
+            foreach ($sc in @($lp.screensavers | Where-Object { $_ })) { & $add $sc.user 'USER'; & $add $sc.path 'PATH'; if ("$($sc.signer)" -and "$($sc.signer)" -notmatch '^Microsoft ') { & $add $sc.signer 'CERT' } }
+            foreach ($as in @($lp.activeSetup | Where-Object { $_ -and -not $_.inWindows })) { & $add $as.stubPath 'PATH'; & $add $as.executable 'PATH'; if ("$($as.signer)" -and "$($as.signer)" -notmatch '^Microsoft ') { & $add $as.signer 'CERT' } }
+            foreach ($pe in @($lp.userProfilerEnv | Where-Object { $_ })) { & $add $pe.user 'USER'; & $add $pe.dll 'PATH'; if ("$($pe.signer)" -and "$($pe.signer)" -notmatch '^Microsoft ') { & $add $pe.signer 'CERT' } }
+            foreach ($pm in @($lp.psModulePath | Where-Object { $_ -and @($_.writableBy | Where-Object { $_ }).Count -gt 0 })) { & $add $pm.dir 'PATH' }
         }
         if ($s.tamper) {
             foreach ($c in @($s.tamper.trustedPublishers | Where-Object { $_ -and $_.subject })) {

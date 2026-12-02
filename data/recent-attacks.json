@@ -48,14 +48,14 @@
       "name": "Turning the antivirus off before the payload",
       "years": "2022-26",
       "needs": "tamper protection off, an exclusion the payload can live in, threats set to allow, or the service stopped",
-      "checks": ["defender_tamper_off", "defender_exclusion", "defender_threat_action_allow", "defender_service_disabled", "defender_realtime_off", "edr_agent_stopped"],
+      "checks": ["defender_tamper_off", "defender_exclusion", "defender_threat_action_allow", "defender_service_disabled", "defender_realtime_off", "edr_agent_stopped", "defender_recent_detection"],
       "related": ["defender_asr_exclusion_broad"]
     },
     {
       "name": "Event logging silenced so the intrusion leaves no trace",
       "years": "2022-26",
       "needs": "the event log service or its autologgers stopped while the audit policy still reads as correct",
-      "checks": ["event_logging_suppressed"],
+      "checks": ["event_logging_suppressed", "event_log_cleared"],
       "related": ["audit_policy_gaps", "security_log_small", "log_forwarding_missing"]
     },
     {
@@ -125,14 +125,14 @@
       "name": "DLL load points inside trusted processes (AppInit, COR_PROFILER, IFEO, netsh, LSA, print monitors)",
       "years": "2022-26",
       "needs": "a load point whose DLL is not Windows' own",
-      "checks": ["persistence_dll_load_point", "persistence_registry_hijack", "persistence_credential_capture"],
+      "checks": ["persistence_dll_load_point", "persistence_registry_hijack", "persistence_credential_capture", "persistence_startup_hook"],
       "related": ["amsi_provider_signing_off"]
     },
     {
       "name": "DLL hijacking and planting in writable folders",
       "years": "2022-26",
       "needs": "a program folder, PATH entry, service or task binary a non-administrator can write",
-      "checks": ["program_dir_writable", "system_path_writable", "service_binary_writable", "task_binary_writable", "service_unquoted_path", "service_path_ancestor_control", "autorun_writable"],
+      "checks": ["program_dir_writable", "system_path_writable", "service_binary_writable", "task_binary_writable", "service_unquoted_path", "service_path_ancestor_control", "autorun_writable", "psmodulepath_writable"],
       "related": ["safe_dll_search_off"]
     },
     {
@@ -209,7 +209,7 @@
       "name": "Credentials left on disk and picked up later",
       "years": "2022-26",
       "needs": "an answer file, a Group Policy Preferences password, PowerShell history or a saved credential",
-      "checks": ["unattend_credentials", "gpp_cpassword_cached", "powershell_history_secrets", "credential_manager_saved"],
+      "checks": ["unattend_credentials", "gpp_cpassword_cached", "powershell_history_secrets", "credential_manager_saved", "developer_secrets_on_disk"],
       "related": ["service_domain_account"]
     },
     {
@@ -225,6 +225,34 @@
       "needs": "a product on the host with a published, exploited vulnerability, or one out of support",
       "checks": ["kev_software_match", "software_cve", "software_eol", "os_unsupported"],
       "related": ["updates_stale", "updates_pending"]
+    },
+    {
+      "name": "Bootkits that run before Windows (BlackLotus and its successors)",
+      "years": "2023-26",
+      "needs": "Secure Boot off, or still on the expired 2011 certificate chain that cannot receive the revocations, with test signing or a weak boot configuration on top",
+      "checks": ["secure_boot_ca_2023_missing", "secure_boot_off", "boot_integrity_weakened"],
+      "related": ["winre_bitlocker_exposure", "kernel_dma_protection_off"]
+    },
+    {
+      "name": "Active Directory Certificate Services abuse (Certified Pre-Owned, ESC1 to ESC16)",
+      "years": "2021-26",
+      "needs": "a certification authority with a flag set that lets a low-privileged account obtain a certificate for an administrator",
+      "checks": ["adcs_ca_weak_config"],
+      "related": ["ldap_server_signing_off", "dc_netlogon_policy_weak"]
+    },
+    {
+      "name": "PsExec-style lateral movement and service installs",
+      "years": "2022-26",
+      "needs": "the Remote Registry service on, SAMR open to every user, and the System log holding a service installed from a share or a user folder",
+      "checks": ["service_install_suspicious", "remote_registry_running", "restrict_remote_sam_missing"],
+      "related": ["local_admin_password_shared", "remote_uac_token_filter_off"]
+    },
+    {
+      "name": "Cloud keys and tokens stolen from developer profiles (npm worms, infostealers)",
+      "years": "2024-26",
+      "needs": "AWS, Azure, Kubernetes, Git, npm or SSH secrets kept in clear in the profile of a user",
+      "checks": ["developer_secrets_on_disk"],
+      "related": ["powershell_history_secrets", "credential_manager_saved"]
     }
   ],
   "notCovered": [

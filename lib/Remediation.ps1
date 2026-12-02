@@ -38,7 +38,7 @@ foreach ($k in @(
         'defender_pua_off', 'defender_network_protection_off', 'firewall_profile_disabled', 'firewall_default_inbound_allow', 'firewall_drop_logging_off', 'firewall_notifications_on', 'dc_netlogon_policy_weak', 'server_baseline_gaps', 'driver_blocklist_off', 'mdns_enabled',
         'powershell_v2_enabled', 'spooler_on_dc', 'script_files_execute_on_open', 'network_credentials_stored', 'printer_drivers_by_users',
         'credssp_encryption_oracle_weak', 'wpad_not_disabled', 'smb_encryption_off', 'ldap_server_signing_off',
-        'webclient_webdav_enabled', 'print_spooler_no_printers')) { $script:FixTypes[$k] = $true }
+        'webclient_webdav_enabled', 'print_spooler_no_printers', 'remote_registry_running', 'restrict_remote_sam_missing')) { $script:FixTypes[$k] = $true }
 
 # Fixes that change what the user sees or does (logon screen, screen lock, prompts, saved passwords,
 # AutoPlay, scripts opened as text...): the Essential profile leaves them out (user decision
@@ -249,6 +249,10 @@ function Get-RemediationActions {
         # not just stopped. A host that maps WebDAV shares needs it (that is an exception, not a fix).
         'webclient_webdav_enabled' { if ($o -eq 'service: WebClient') { & $svc 'WebClient' } }
         'print_spooler_no_printers' { if ($o -eq 'service: Spooler') { & $svc 'Spooler' } }
+        # Remote Registry: set to Disabled and stopped; a management tool that needs it is an exception.
+        'remote_registry_running' { if ($o -eq 'service: RemoteRegistry') { & $svc 'RemoteRegistry' } }
+        # SAMR enumeration limited to administrators (the value both CIS benchmarks ask for).
+        'restrict_remote_sam_missing' { if ($o -eq 'RestrictRemoteSAM') { & $reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'RestrictRemoteSAM' 'O:BAG:BAD:(A;;RC;;;BA)' 'String' } }
         # The extension opens as text (Notepad); scripts called explicitly still run.
         'script_files_execute_on_open' { if ($o -match '^file type: (\.(js|jse|vbs|vbe|wsf|wsh|hta))$') { & $reg "HKLM:\SOFTWARE\Classes\$($Matches[1])" '(default)' 'txtfile' 'String' } }
     }

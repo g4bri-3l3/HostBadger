@@ -1,6 +1,6 @@
 # HostBadger coverage
 
-Every check in `lib\Checks.ps1`, generated from the catalog (236 checks, of which 13 cover the 1475 registry rules of the DISA STIGs listed at the end). Severity is the default; a few findings raise or lower it (the check's description in the report says when). Roles: W workstation, S server, DC domain controller.
+Every check in `lib\Checks.ps1`, generated from the catalog (247 checks, of which 13 cover the 1475 registry rules of the DISA STIGs listed at the end). Severity is the default; a few findings raise or lower it (the check's description in the report says when). Roles: W workstation, S server, DC domain controller.
 
 The CIS column gives the rule number in the *CIS Microsoft Windows 11 Enterprise Benchmark v3.0.0* and its profile level (L1 corporate, L2 high security); the descriptions are HostBadger's own. A check is a read-only comparison of the host's setting with the rule; it is not a certification of conformity, and the benchmark covers many more settings (most of the administrative templates, for instance) than HostBadger reads. On Windows 10 and on Windows Server 2022, 2019 and 2016 the findings quote the same setting in that version's CIS benchmark instead (CIS Microsoft Windows 10 Enterprise Benchmark v3.0.0; CIS Microsoft Windows Server 2022 Benchmark v4.0.0; CIS Microsoft Windows Server 2019 Benchmark v4.0.0; CIS Microsoft Windows Server 2016 Benchmark v3.0.0). Checks marked *Server* follow a rule that only the server benchmarks have.
 
@@ -35,6 +35,9 @@ The last column says whether HostBadger can write a remediation script for the c
 | `credssp_encryption_oracle_weak` | High | T1557 | 18.9.4.1 (L1) | W, S, DC | yes | CredSSP accepts unpatched clients and servers (CVE-2018-0886) |
 | `credential_delegation_any_server` | High | T1550 |  | W, S, DC | no | Credentials delegated to any server |
 | `dsrm_network_logon` | High | T1078.003 |  | DC | no | Directory Services Restore Mode administrator can log on normally |
+| `developer_secrets_on_disk` | Medium | T1552.001 |  | W, S, DC | no | Cloud and developer secrets kept in clear in a profile |
+| `adcs_ca_weak_config` | High | T1649 |  | S, DC | no | Certification authority settings that allow certificate escalation |
+| `restrict_remote_sam_missing` | Low | T1087.001 |  | W, S, DC | yes | Remote calls to the local account database not restricted |
 | `credential_manager_saved` | Low | T1555.004 |  | W, S, DC | no | Windows credentials saved in Credential Manager |
 | `windows_hello_software_keys` | Medium | T1556 |  | W | no | Windows Hello keys kept without a TPM |
 | `local_admin_password_shared` | High | T1550.002 |  | W, S | no | Local account password probably shared with other hosts |
@@ -62,6 +65,7 @@ The last column says whether HostBadger can write a remediation script for the c
 | `asr_other_rules_not_blocking` | Low | T1204.002 |  | W, S, DC | no | Other attack surface reduction rules not in block mode |
 | `defender_protection_features_off` | Medium | T1562.001 | 18.10.42.5.2, 18.10.42.10.1, 18.10.42.10.4 (L1/L2) | W, S, DC | no | Defender protection feature turned off |
 | `defender_server_baseline_gaps` | Low | T1562.001 | Server 18.10.43.13.1, 18.10.43.17 (L1) | S, DC | no | Server Defender policy differs from the CIS Windows Server baseline |
+| `defender_recent_detection` | Medium | T1204.002 |  | W, S, DC | no | Defender detected malware, or was switched off, in the last 30 days |
 | `defender_asr_exclusion_broad` | Medium | T1562.001 |  | W, S, DC | no | Attack surface reduction rule exclusion |
 
 ## Disk and Boot
@@ -78,6 +82,7 @@ The last column says whether HostBadger can write a remediation script for the c
 | `winre_bitlocker_exposure` | Low | T1542 |  | W, S, DC | no | Recovery environment reachable on a disk unlocked without a PIN |
 | `bitlocker_unlock_exposure` | Low | T1005 | 18.9.33.6.3, 18.9.33.6.4, 2.3.7.3 (BL) | W | no | BitLocker key reachable on an unattended machine |
 | `boot_integrity_weakened` | High | T1553.006 |  | W, S, DC | no | Windows started with test signing, integrity checks or DEP off |
+| `secure_boot_ca_2023_missing` | Medium | T1542.003 |  | W, S, DC | no | Secure Boot certificates of 2023 not installed |
 | `shadow_copies_disabled` | Medium | T1490 |  | W, S, DC | no | Shadow copies or System Restore turned off |
 
 ## Network Exposure
@@ -132,6 +137,7 @@ The last column says whether HostBadger can write a remediation script for the c
 | `rdp_policy_gaps` | Low | T1021.001 | 18.10.56.3.9.1 - 18.10.56.3.9.5, 18.10.56.3.3.3 (L1) | W, S, DC | yes | Remote Desktop policy weaker than the baseline |
 | `winrm_trusted_hosts_any` | Medium | T1021.006 |  | W, S, DC | no | WinRM client trusts every host |
 | `remote_session_takeover` | Medium | T1563.002 | 18.9.35.1, 18.9.35.2 (L1) | W, S, DC | no | Sessions can be watched or taken over remotely |
+| `remote_registry_running` | Low | T1112 |  | W, S, DC | yes | Remote Registry service running or set to start on its own |
 | `remote_access_tool` | Medium | T1219 |  | W, S, DC | no | Remote access tool installed |
 
 ## Local Accounts
@@ -179,6 +185,7 @@ The last column says whether HostBadger can write a remediation script for the c
 | `print_point_and_print_weak` | Medium | T1068 | 18.7.8, 18.7.10, 18.7.11 (L1) | W, S, DC | no | Point and Print allows driver installation without elevation |
 | `printer_drivers_by_users` | Low | T1068 | 2.3.4.1 (L2) | W, S, DC | yes | Users may install printer drivers |
 | `autostart_target_missing` | High | T1574 |  | W, S, DC | no | Program started automatically is missing, and users may create it |
+| `psmodulepath_writable` | Medium | T1574 |  | W, S, DC | no | A folder in the machine PSModulePath is writable by users |
 | `print_spooler_no_printers` | Medium | T1068 |  | S | yes | Print Spooler running on a server with no printer |
 | `named_pipe_writable_by_everyone` | Low | T1559 |  | W, S, DC | no | Named pipe that everyone can write to |
 
@@ -202,6 +209,8 @@ The last column says whether HostBadger can write a remediation script for the c
 | `persistence_bits_job` | High | T1197 |  | W, S, DC | no | BITS job runs a program when it finishes |
 | `accessibility_binary_replaced` | High | T1546.008 |  | W, S, DC | no | Logon screen accessibility program replaced |
 | `autostart_suspicious_command` | High | T1059 |  | W, S, DC | no | Something that starts by itself runs a downloader or an encoded command |
+| `service_install_suspicious` | High | T1543.003 |  | W, S, DC | no | A service was installed from a place a service does not belong |
+| `persistence_startup_hook` | Medium | T1547 |  | W, S, DC | no | Startup hook in cmd AutoRun, a screen saver, Active Setup or the user environment |
 | `office_addin_unsigned` | Medium | T1137.006 |  | W, S, DC | no | Office add-in that is not signed |
 
 ## Logging
@@ -220,6 +229,7 @@ The last column says whether HostBadger can write a remediation script for the c
 | `powershell_module_logging_no_modules` | Low | T1562.002 |  | W, S, DC | no | PowerShell module logging on, with no module named |
 | `powershell_transcription_no_dir` | Low | T1070 |  | W, S, DC | yes | PowerShell transcription on, with no output directory |
 | `event_logging_suppressed` | High | T1562.002 |  | W, S, DC | no | Event logging switched off underneath |
+| `event_log_cleared` | High | T1070.001 |  | W, S, DC | no | An event log was cleared recently |
 | `log_forwarding_missing` | Low | T1070.001 |  | W, S, DC | no | Event logs are not sent anywhere |
 | `sysmon_missing` | Low | T1562.002 |  | W, S, DC | no | No process telemetry: neither Sysmon nor an EDR |
 
@@ -270,6 +280,7 @@ The last column says whether HostBadger can write a remediation script for the c
 | `sudo_inline_enabled` | Low | T1548.002 |  | W, S | no | Windows sudo runs elevated commands inline |
 | `developer_mode_enabled` | Low | T1553 |  | W, S | no | Developer mode on |
 | `recall_snapshots_enabled` | Medium | T1113 |  | W | no | Windows Recall can save snapshots of the screen |
+| `kernel_dma_protection_off` | Low | T1200 |  | W, S | no | Kernel DMA Protection not available |
 | `wsl_distribution_installed` | Low | T1564.006 |  | W, S, DC | no | Linux distribution installed under WSL |
 | `client_hypervisor_enabled` | Low | T1564.006 |  | W | no | Hyper-V or Windows Sandbox turned on on a workstation |
 | `machine_sid_duplicate` | Medium | T1078.003 |  | W, S | no | Machine SID shared with other hosts |
@@ -319,8 +330,8 @@ The vectors behind the attacks and research most reported between 2022 and 2026,
 | Malicious or hijacked browser extensions | 2023-26 | an extension with broad permissions, sideloaded or pulled from the store after the fact | `browser_extension_malicious`, `browser_extension_sideloaded`, `browser_extension_broad_access`, `browser_extension_not_allowed` |  |
 | Bring your own vulnerable driver (BYOVD) | 2022-26 | a vulnerable signed driver on the host, the Microsoft blocklist off, or driver signing weakened | `vulnerable_driver_present`, `driver_blocklist_off`, `boot_integrity_weakened` | `hvci_off` |
 | An application control policy used to stop the security agent (Krueger-style) | 2024-26 | a code integrity policy in force whose rules name the agent's binaries | `app_control_policy_suspect` |  |
-| Turning the antivirus off before the payload | 2022-26 | tamper protection off, an exclusion the payload can live in, threats set to allow, or the service stopped | `defender_tamper_off`, `defender_exclusion`, `defender_threat_action_allow`, `defender_service_disabled`, `defender_realtime_off`, `edr_agent_stopped` | `defender_asr_exclusion_broad` |
-| Event logging silenced so the intrusion leaves no trace | 2022-26 | the event log service or its autologgers stopped while the audit policy still reads as correct | `event_logging_suppressed` | `audit_policy_gaps`, `security_log_small`, `log_forwarding_missing` |
+| Turning the antivirus off before the payload | 2022-26 | tamper protection off, an exclusion the payload can live in, threats set to allow, or the service stopped | `defender_tamper_off`, `defender_exclusion`, `defender_threat_action_allow`, `defender_service_disabled`, `defender_realtime_off`, `edr_agent_stopped`, `defender_recent_detection` | `defender_asr_exclusion_broad` |
+| Event logging silenced so the intrusion leaves no trace | 2022-26 | the event log service or its autologgers stopped while the audit policy still reads as correct | `event_logging_suppressed`, `event_log_cleared` | `audit_policy_gaps`, `security_log_small`, `log_forwarding_missing` |
 | LSASS credential dumping | 2022-26 | LSASS not a protected process, Credential Guard off or unlocked, WDigest storing clear text | `lsa_not_protected`, `credential_guard_off`, `credential_guard_no_lock`, `wdigest_cleartext` | `cached_logons_high` |
 | Coercion and NTLM relay (PetitPotam and its successors) | 2021-26 | SMB or LDAP accepting unsigned, unbound authentication, which is what a relayed session lands on | `ldap_server_signing_off`, `ldap_client_signing_off`, `smb_server_signing_not_required`, `smb_client_signing_not_required`, `ntlm_weak_lmcompat` | `webclient_webdav_enabled` |
 | Name resolution poisoning with Responder or Inveigh | 2022-26 | LLMNR, NBT-NS, mDNS or WPAD still answering on the host | `llmnr_enabled`, `netbios_enabled`, `mdns_enabled`, `wpad_not_disabled` |  |
@@ -330,8 +341,8 @@ The vectors behind the attacks and research most reported between 2022 and 2026,
 | Tarrask hidden scheduled task | 2022-26 | a task or service whose registry entry has no security descriptor, so Windows does not list it | `scheduled_task_hidden`, `service_hidden` |  |
 | A task or service parked among Windows' own | 2022-26 | an entry in a Microsoft folder created by someone else, or a service hook pointing elsewhere | `scheduled_task_masquerade`, `persistence_service_hook` | `autostart_suspicious_command` |
 | WMI event subscription persistence | 2022-26 | a permanent consumer bound to a filter on the host | `persistence_wmi_subscription` |  |
-| DLL load points inside trusted processes (AppInit, COR_PROFILER, IFEO, netsh, LSA, print monitors) | 2022-26 | a load point whose DLL is not Windows' own | `persistence_dll_load_point`, `persistence_registry_hijack`, `persistence_credential_capture` | `amsi_provider_signing_off` |
-| DLL hijacking and planting in writable folders | 2022-26 | a program folder, PATH entry, service or task binary a non-administrator can write | `program_dir_writable`, `system_path_writable`, `service_binary_writable`, `task_binary_writable`, `service_unquoted_path`, `service_path_ancestor_control`, `autorun_writable` | `safe_dll_search_off` |
+| DLL load points inside trusted processes (AppInit, COR_PROFILER, IFEO, netsh, LSA, print monitors) | 2022-26 | a load point whose DLL is not Windows' own | `persistence_dll_load_point`, `persistence_registry_hijack`, `persistence_credential_capture`, `persistence_startup_hook` | `amsi_provider_signing_off` |
+| DLL hijacking and planting in writable folders | 2022-26 | a program folder, PATH entry, service or task binary a non-administrator can write | `program_dir_writable`, `system_path_writable`, `service_binary_writable`, `task_binary_writable`, `service_unquoted_path`, `service_path_ancestor_control`, `autorun_writable`, `psmodulepath_writable` | `safe_dll_search_off` |
 | Office macros as the way in (trusted locations, unsigned macros) | 2022-26 | a trusted location on a share or in a folder the user fills, or macro settings left to the user instead of enforced by policy | `office_trusted_location_risky`, `office_macro_settings_weak` | `office_vba_object_model_trusted`, `persistence_office_hooks`, `office_addin_unsigned` |
 | Updates taken over an unauthenticated channel (WSUS attack tooling) | 2015-26 | a WSUS server set by policy over http, or a user-level proxy in front of update detection | `wsus_insecure_transport` |  |
 | BitLocker bypass through the recovery environment | 2024-26 | a disk that unlocks itself (TPM only) with WinRE enabled and an unserviced recovery image | `winre_bitlocker_exposure`, `bitlocker_tpm_only`, `bitlocker_unlock_exposure` | `bitlocker_os_volume_off` |
@@ -342,9 +353,13 @@ The vectors behind the attacks and research most reported between 2022 and 2026,
 | CredSSP and delegation abuse (CVE-2018-0886 and the delegation policies) | 2018-26 | unpatched CredSSP peers accepted, or credentials delegated to any server | `credssp_encryption_oracle_weak`, `credential_delegation_any_server` | `remote_credential_guard_off` |
 | SMBv1 and the EternalBlue family | 2017-26 | the SMBv1 server or its client driver still enabled | `smb1_server_enabled`, `smb1_client_driver_enabled` |  |
 | Reuse of a local account nobody watches | 2022-26 | an enabled local account unused for months, a local password shared with other hosts, or no LAPS | `local_account_dormant`, `local_admin_password_shared`, `laps_not_configured` | `local_account_password_never_expires`, `builtin_admin_enabled` |
-| Credentials left on disk and picked up later | 2022-26 | an answer file, a Group Policy Preferences password, PowerShell history or a saved credential | `unattend_credentials`, `gpp_cpassword_cached`, `powershell_history_secrets`, `credential_manager_saved` | `service_domain_account` |
+| Credentials left on disk and picked up later | 2022-26 | an answer file, a Group Policy Preferences password, PowerShell history or a saved credential | `unattend_credentials`, `gpp_cpassword_cached`, `powershell_history_secrets`, `credential_manager_saved`, `developer_secrets_on_disk` | `service_domain_account` |
 | Ransomware clearing the way back (shadow copies, recovery, restore points) | 2022-26 | shadow copies turned off, so there is nothing on the host to restore from | `shadow_copies_disabled` | `controlled_folder_access_off`, `defender_network_blocks_off`, `asr_standard_rules_missing` |
 | Exploitation of a known vulnerability in installed software | 2022-26 | a product on the host with a published, exploited vulnerability, or one out of support | `kev_software_match`, `software_cve`, `software_eol`, `os_unsupported` | `updates_stale`, `updates_pending` |
+| Bootkits that run before Windows (BlackLotus and its successors) | 2023-26 | Secure Boot off, or still on the expired 2011 certificate chain that cannot receive the revocations, with test signing or a weak boot configuration on top | `secure_boot_ca_2023_missing`, `secure_boot_off`, `boot_integrity_weakened` | `winre_bitlocker_exposure`, `kernel_dma_protection_off` |
+| Active Directory Certificate Services abuse (Certified Pre-Owned, ESC1 to ESC16) | 2021-26 | a certification authority with a flag set that lets a low-privileged account obtain a certificate for an administrator | `adcs_ca_weak_config` | `ldap_server_signing_off`, `dc_netlogon_policy_weak` |
+| PsExec-style lateral movement and service installs | 2022-26 | the Remote Registry service on, SAMR open to every user, and the System log holding a service installed from a share or a user folder | `service_install_suspicious`, `remote_registry_running`, `restrict_remote_sam_missing` | `local_admin_password_shared`, `remote_uac_token_filter_off` |
+| Cloud keys and tokens stolen from developer profiles (npm worms, infostealers) | 2024-26 | AWS, Azure, Kubernetes, Git, npm or SSH secrets kept in clear in the profile of a user | `developer_secrets_on_disk` | `powershell_history_secrets`, `credential_manager_saved` |
 
 ### What these checks do not cover
 

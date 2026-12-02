@@ -86,7 +86,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:CollectorVersion = '3.4'
+$script:CollectorVersion = '3.5'
 $script:SchemaVersion = 1
 $script:Errors = New-Object System.Collections.Generic.List[object]
 $script:Sections = New-Object System.Collections.Generic.List[string]
@@ -783,10 +783,19 @@ $boot = Invoke-Section 'boot' {
         else { $winre = [ordered]@{ configured = $false; enabled = $null; installState = $null; staged = $null; imagePath = $null; imageModifiedUtc = $null; imageReadable = $false } }
     }
     catch { Add-CollectionError -Section 'boot.winRe' -Message $_.Exception.Message }
+    # The Secure Boot certificates of 2011 expire in 2026 (the Windows Production PCA in October). The
+    # servicing key says whether the 2023 certificates reached the firmware and the boot manager.
+    $sbSv = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing'
     [ordered]@{
         secureBootEnabled = $(if ($null -eq $sb) { $null } else { [int]$sb -eq 1 })
         firmware          = $(if ($fw -eq 2) { 'UEFI' } elseif ($fw -eq 1) { 'BIOS' } else { $null })
         winRe             = $winre
+        secureBootServicing = [ordered]@{
+            uefiCa2023Status  = Get-RegValue $sbSv 'UEFICA2023Status'
+            uefiCa2023Capable = Get-RegValue $sbSv 'WindowsUEFICA2023Capable'
+            uefiCa2023Error   = Get-RegValue $sbSv 'UEFICA2023Error'
+            availableUpdates  = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot' 'AvailableUpdates'
+        }
     }
 }
 
@@ -801,6 +810,9 @@ $credProt = Invoke-Section 'credentialProtection' {
         credentialGuardRunning    = $(if ($dg) { @($dg.SecurityServicesRunning) -contains 1 } else { $null })
         hvciRunning               = $(if ($dg) { @($dg.SecurityServicesRunning) -contains 2 } else { $null })
         vbsStatus                 = $(if ($dg) { [int]$dg.VirtualizationBasedSecurityStatus } else { $null })
+        # Win32_DeviceGuard: 1 virtualization, 2 Secure Boot, 3 DMA protection, 4 secure memory overwrite, 5 NX, 6 SMM mitigations, 7 MBEC.
+        securityPropertiesAvailable = $(if ($dg) { @($dg.AvailableSecurityProperties | ForEach-Object { [int]$_ }) } else { $null })
+        restrictRemoteSam         = Get-RegValue $lsa 'RestrictRemoteSAM'
         wdigestUseLogonCredential = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' 'UseLogonCredential'
         cachedLogonsCount         = Get-RegValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' 'CachedLogonsCount'
         lmCompatibilityLevel      = Get-RegValue $lsa 'LmCompatibilityLevel'
@@ -1315,7 +1327,45 @@ $credExposure = Invoke-Section 'credentialExposure' {
         catch { $lines = -1 }
         if ($lines -ne 0) { $history += [ordered]@{ profile = (Split-Path -Leaf $pf); lines = $lines; kinds = @($kinds.Keys | ForEach-Object { "$_ ($($kinds[$_]))" }) } }
     }
-    [ordered]@{ unattendFiles = $unattend; gppFiles = $gpp; psHistory = $history }
+    # Secrets that developer and cloud tools keep in the profile in clear: the file, and only a kind
+    # name for it ("AWS access keys"). Nothing of the content is kept, and a file that holds none of
+    # the patterns is not named.
+    $devSecrets = @()
+    foreach ($pf in @(Get-ProfileFolders)) {
+        Step-Spinner 'Collecting credentialExposure (developer secrets)'
+        $kinds = New-Object System.Collections.Generic.List[string]
+        $probe = {
+            param([string]$Rel, [string]$Pattern, [string]$Kind)
+            $f = Join-Path $pf $Rel
+            if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return }
+            try {
+                if ((Get-Item -LiteralPath $f -Force).Length -gt 2MB) { return }
+                if ([System.IO.File]::ReadAllText($f) -match $Pattern) { $kinds.Add($Kind) }
+            }
+            catch { }
+        }
+        & $probe '.aws\credentials' '(?im)^\s*aws_secret_access_key\s*=\s*\S' 'AWS access keys'
+        & $probe '.azure\accessTokens.json' '(?i)"accessToken"\s*:\s*"[^"]{20,}' 'Azure CLI tokens'
+        & $probe '.azure\service_principal_entries.json' '(?i)"(client_?secret|password)"\s*:\s*"[^"]+' 'Azure service principal secret'
+        & $probe '.config\gcloud\application_default_credentials.json' '(?i)"(refresh_token|private_key)"\s*:\s*"[^"]{8,}' 'Google Cloud credentials'
+        & $probe '.kube\config' '(?im)^\s*(client-key-data|token|password)\s*:\s*\S' 'Kubernetes credentials'
+        & $probe '.docker\config.json' '(?i)"auth"\s*:\s*"[^"]{8,}' 'Docker registry credentials'
+        & $probe '.git-credentials' '://[^/\s:@]+:[^/\s@]+@' 'Git credentials in clear'
+        & $probe '.npmrc' '(?im)_authToken\s*=\s*\S|:_password\s*=\s*\S' 'npm token'
+        & $probe '.pypirc' '(?im)^\s*password\s*[:=]\s*\S' 'PyPI password'
+        & $probe '.config\gh\hosts.yml' '(?im)oauth_token\s*:\s*\S' 'GitHub CLI token'
+        & $probe '.terraform.d\credentials.tfrc.json' '(?i)"token"\s*:\s*"[^"]{8,}' 'Terraform token'
+        # SSH keys in the old PEM format say in the file whether a passphrase protects them.
+        foreach ($kf in @(Get-ChildItem -LiteralPath (Join-Path $pf '.ssh') -Filter 'id_*' -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.pub' -and $_.Length -lt 20KB })) {
+            try {
+                $txt = [System.IO.File]::ReadAllText($kf.FullName)
+                if ($txt -match '-----BEGIN (RSA|DSA|EC) PRIVATE KEY-----' -and $txt -notmatch 'ENCRYPTED') { $kinds.Add('SSH private key without a passphrase') }
+            }
+            catch { }
+        }
+        if ($kinds.Count -gt 0) { $devSecrets += [ordered]@{ profile = (Split-Path -Leaf $pf); kinds = @($kinds.ToArray() | Select-Object -Unique) } }
+    }
+    [ordered]@{ unattendFiles = $unattend; gppFiles = $gpp; psHistory = $history; devSecrets = $devSecrets }
 }
 
 # ------------------------------------------------------------------ persistence points
@@ -1499,6 +1549,7 @@ $loadPoints = Invoke-Section 'loadPoints' {
         dotnetProfiler = $null; aeDebug = @(); serviceHooks = @(); hiddenServices = @(); hiddenTasks = @(); logonScripts = @(); psProfiles = @()
         officeTestMachine = @(); officeProfiles = @(); userHivesRead = 0; ssh = $null; bitsJobs = @(); bitsJobCount = $null; accessibility = @(); missingTargets = @()
         runDialog = @(); officeTrustedLocations = @()
+        activeSetup = @(); cmdAutoRun = @(); screensavers = @(); userProfilerEnv = @(); psModulePath = @()
     }
     $ccs = 'HKLM:\SYSTEM\CurrentControlSet'
     # Network providers: a DLL in the provider order gets the user name and the password in clear at
@@ -1636,6 +1687,30 @@ $loadPoints = Invoke-Section 'loadPoints' {
     foreach ($sc in @(@('Machine', 'scripts.ini', $false), @('Machine', 'psscripts.ini', $true), @('User', 'scripts.ini', $false), @('User', 'psscripts.ini', $true))) {
         $lp.logonScripts += @(Get-IniScripts (Join-Path $gp "$($sc[0])\Scripts\$($sc[1])") $sc[0] $sc[2] | Where-Object { $_ })
     }
+    # Command Processor AutoRun: every cmd.exe runs it first, machine-wide here and per user below.
+    foreach ($root in @('HKLM:\SOFTWARE\Microsoft\Command Processor', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Command Processor')) {
+        $v = "$(Get-RegValue $root 'AutoRun')".Trim()
+        if ($v) { $lp.cmdAutoRun += [ordered]@{ scope = 'machine'; user = ''; command = Protect-CommandLine $v } }
+    }
+    # Active Setup: the StubPath of a component runs once for every user at logon. Those under the
+    # Windows folder are Windows' own and are kept without a signature lookup.
+    foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components' -ErrorAction SilentlyContinue)) {
+        $stub = "$(Get-KeyValue $k 'StubPath')".Trim()
+        if (-not $stub) { continue }
+        $exe = Get-ExecutablePath $stub
+        $inWin = [bool]($exe -and $exe -match '(?i)^[a-z]:\\windows\\')
+        $si = if ($exe -and -not $inWin) { Get-SignerInfo $exe } else { $null }
+        $lp.activeSetup += [ordered]@{ component = $k.PSChildName; stubPath = Protect-CommandLine $stub; executable = $exe; inWindows = $inWin
+            exists = $(if ($si) { $si.exists } else { $null }); signer = $(if ($si) { $si.signer } else { $null }); status = $(if ($si) { $si.status } else { $null }) }
+    }
+    # The machine PSModulePath: a folder in it that users can write to decides which module a
+    # PowerShell session of an administrator loads.
+    $envKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+    foreach ($d in @("$(Get-RegValue $envKey 'PSModulePath')".Split(';') | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        $dir = [Environment]::ExpandEnvironmentVariables($d).TrimEnd('\')
+        $ex = Test-Path -LiteralPath $dir -PathType Container
+        $lp.psModulePath += [ordered]@{ dir = $dir; exists = $ex; writableBy = $(if ($ex) { @(Get-LowPrivWriters (Join-Path $dir 'x')) } else { @() }) }
+    }
     # Office hooks: the "Office test" DLL key, machine-wide and per user.
     foreach ($root in @('HKLM:\SOFTWARE\Microsoft\Office test\Special\Perf', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office test\Special\Perf')) {
         $v = "$(Get-RegValue $root '(default)')".Trim()
@@ -1645,6 +1720,26 @@ $loadPoints = Invoke-Section 'loadPoints' {
         $hu = "Registry::HKEY_USERS\$($hive.PSChildName)"
         $user = Get-ProfileUser $hive.PSChildName
         $lp.userHivesRead = $lp.userHivesRead + 1
+        $ar = "$(Get-RegValue "$hu\Software\Microsoft\Command Processor" 'AutoRun')".Trim()
+        if ($ar) { $lp.cmdAutoRun += [ordered]@{ scope = 'user'; user = $user; command = Protect-CommandLine $ar } }
+        $scr = "$(Get-RegValue "$hu\Control Panel\Desktop" 'SCRNSAVE.EXE')".Trim()
+        if ($scr) {
+            $scrExe = Get-ExecutablePath $scr
+            $scrSi = Get-SignerInfo $scrExe
+            $lp.screensavers += [ordered]@{ user = $user; path = $scrExe; active = ("$(Get-RegValue "$hu\Control Panel\Desktop" 'ScreenSaveActive')" -eq '1'); exists = $scrSi.exists; signer = $scrSi.signer; status = $scrSi.status }
+        }
+        # A .NET profiler set in the user's own environment loads into every .NET program that user starts.
+        $envU = "$hu\Environment"
+        $profOn = ("$(Get-RegValue $envU 'COR_ENABLE_PROFILING')" -eq '1' -or "$(Get-RegValue $envU 'CORECLR_ENABLE_PROFILING')" -eq '1')
+        if ($profOn) {
+            $pp = "$(Get-RegValue $envU 'COR_PROFILER_PATH')"; if (-not $pp) { $pp = "$(Get-RegValue $envU 'CORECLR_PROFILER_PATH')" }
+            if (-not $pp) {
+                $clsid = "$(Get-RegValue $envU 'COR_PROFILER')"; if (-not $clsid) { $clsid = "$(Get-RegValue $envU 'CORECLR_PROFILER')" }
+                if ($clsid) { $pp = "$(Get-RegValue "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32" '(default)')" }
+            }
+            $profSi = Get-SignerInfo (Resolve-SystemDll $pp)
+            $lp.userProfilerEnv += [ordered]@{ user = $user; dll = $pp; exists = $profSi.exists; signer = $profSi.signer; status = $profSi.status }
+        }
         $ls = "$(Get-RegValue "$hu\Environment" 'UserInitMprLogonScript')".Trim()
         if ($ls) { $lp.logonScripts += [ordered]@{ scope = 'User'; event = 'UserInitMprLogonScript'; powershell = $false; command = Protect-CommandLine $ls; parameters = ''; user = $user } }
         $o = [ordered]@{ user = $user; officeTest = "$(Get-RegValue "$hu\Software\Microsoft\Office test\Special\Perf" '(default)')".Trim(); homePages = @(); xll = @(); accessVbom = @() }
@@ -2607,6 +2702,81 @@ $hardening = Invoke-Section 'hardening' {
         ciPolicies               = $ciPolicies
     }
 }
+# ------------------------------------------------------------------ recent events
+# Traces an intrusion leaves in the event logs, as counts and dates only (no message, no user, no
+# command line): a log that was cleared, what Defender detected or was told to stop, and services
+# installed from places a service does not belong. Reading the Security log needs an administrator.
+$eventInd = Invoke-Section 'eventIndicators' {
+    $now = [datetime]::UtcNow
+    $get = {
+        param([string]$Log, [int[]]$Ids, [int]$Days, [string]$Provider, [string]$Sub)
+        $f = @{ LogName = $Log; Id = $Ids; StartTime = $now.AddDays(-$Days).ToLocalTime() }
+        if ($Provider) { $f.ProviderName = $Provider }
+        try { return [pscustomobject]@{ ok = $true; events = @(Get-WinEvent -FilterHashtable $f -MaxEvents 1000 -ErrorAction Stop) } }
+        catch {
+            if ("$($_.FullyQualifiedErrorId)" -match 'NoMatchingEventsFound' -or $_.Exception.Message -match 'No events were found') { return [pscustomobject]@{ ok = $true; events = @() } }
+            Add-CollectionError -Section "eventIndicators.$Sub" -Message $_.Exception.Message
+            return [pscustomobject]@{ ok = $false; events = @() }
+        }
+    }
+    $last = { param($ev) $d = @($ev | ForEach-Object { $_.TimeCreated } | Sort-Object -Descending | Select-Object -First 1); if ($d.Count -gt 0) { ConvertTo-IsoUtc $d[0].ToUniversalTime() } else { $null } }
+    # A standard user is refused the Security log: say so instead of reporting no event.
+    $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isAdm) { $sec = & $get 'Security' @(1102) 90 '' 'security' }
+    else { Add-CollectionError -Section 'eventIndicators.security' -Message 'administrator or SYSTEM needed to read the Security log'; $sec = [pscustomobject]@{ ok = $false; events = @() } }
+    $sys = & $get 'System' @(104) 90 'Microsoft-Windows-Eventlog' 'system'
+    $def = & $get 'Microsoft-Windows-Windows Defender/Operational' @(1116, 1118, 1119, 5001, 5010, 5012) 30 '' 'defender'
+    $svc = & $get 'System' @(7045) 30 'Service Control Manager' 'services'
+    $detected = @($def.events | Where-Object { $_.Id -eq 1116 })
+    $failed = @($def.events | Where-Object { $_.Id -in 1118, 1119 })
+    $off = @($def.events | Where-Object { $_.Id -in 5001, 5010, 5012 })
+    # A service whose program sits where a service does not belong. The program and the account are
+    # looked at here and not kept: only the service name and the reasons are.
+    $suspicious = @()
+    foreach ($e in @($svc.events | Sort-Object TimeCreated -Descending)) {
+        if ($suspicious.Count -ge 25) { break }
+        try {
+            $pr = @($e.Properties)
+            $name = "$($pr[0].Value)"; $image = "$($pr[1].Value)"
+            $why = @()
+            if ($image -match '(?i)\Users\[^\]+\(AppData|Downloads|Desktop|Documents)\|\Users\Public\|\Windows\Temp\|\ProgramData\|\Temp\') { $why += 'its program is in a folder users can write to' }
+            if ($image -match '(?i)^\\[^\]+\[^\]+\$?\|\\127\.0\.0\.1\|\\localhost\') { $why += 'its program is on a network share (remote service creation)' }
+            if ($image -match '(?i)%comspec%|\bcmd(\.exe)?["'']?\s+/[ck]\b|\b(powershell|pwsh|mshta|rundll32|wscript|cscript)(\.exe)?\b') { $why += 'its program is a command interpreter or script host' }
+            if ($name -match '(?i)^(PSEXESVC|PAExec.*|RemComSvc|csexec|winexesvc|BTOBTO)$') { $why += 'its name is a remote execution tool''s' }
+            if ($why.Count -gt 0) { $suspicious += [ordered]@{ name = $name; atUtc = (ConvertTo-IsoUtc $e.TimeCreated.ToUniversalTime()); reasons = @($why) } }
+        }
+        catch { }
+    }
+    [ordered]@{
+        securityLogCleared = [ordered]@{ readable = $sec.ok; windowDays = 90; count = @($sec.events).Count; lastUtc = (& $last $sec.events) }
+        systemLogCleared   = [ordered]@{ readable = $sys.ok; windowDays = 90; count = @($sys.events).Count; lastUtc = (& $last $sys.events) }
+        defender           = [ordered]@{ readable = $def.ok; windowDays = 30; detections = $detected.Count; actionFailed = $failed.Count; protectionOff = $off.Count
+            lastDetectionUtc = (& $last $detected); lastProtectionOffUtc = (& $last $off) }
+        serviceInstalls    = [ordered]@{ readable = $svc.ok; windowDays = 30; total = @($svc.events).Count; suspicious = $suspicious }
+    }
+}
+
+# ------------------------------------------------------------------ certification authority
+# The settings of a Certificate Services CA that make ADCS escalation paths possible (ESC6, ESC11,
+# ESC16, and the web enrollment pages of ESC8). Registry values only; the CA's name is not kept.
+$adcs = Invoke-Section 'adcs' {
+    $root = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+    $cas = @()
+    foreach ($k in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
+        $pol = "$($k.PSPath)\PolicyModules\CertificateAuthority_MicrosoftDefault.Policy"
+        $cas += [ordered]@{
+            interfaceFlags       = Get-RegValue $k.PSPath 'InterfaceFlags'
+            editFlags            = Get-RegValue $pol 'EditFlags'
+            disableExtensionList = @(Get-RegValue $pol 'DisableExtensionList' | ForEach-Object { "$_" } | Where-Object { $_ })
+        }
+    }
+    [ordered]@{
+        installed     = ($cas.Count -gt 0)
+        webEnrollment = [bool](Test-Path -Path "$env:SystemRoot\System32\CertSrv\*\certfnsh.asp")
+        cas           = $cas
+    }
+}
+
 # ------------------------------------------------------------------ installed software
 # What the Programs and Features list shows (the Uninstall keys, 64 and 32 bit), read only. Updates and
 # system components are left out. Per-user installs are not listed.
@@ -3515,6 +3685,8 @@ $snapshot = [ordered]@{
     certificates         = $certificates
     wifi                 = @($wifi | Where-Object { $_ })
     browserExtensions    = $browserExtensions
+    eventIndicators      = $eventInd
+    adcs                 = $adcs
 }
 
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }

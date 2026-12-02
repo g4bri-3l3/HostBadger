@@ -54,13 +54,13 @@ $lap = Invoke-One (Join-Path $fleet 'hostsnapshot_laptop.json')
 $dc = Invoke-One (Join-Path $fleet 'hostsnapshot_dc.json')
 $part = Invoke-One (Join-Path $fleet 'hostsnapshot_partial.json')
 
-Assert-Equal @($weak.Findings).Count 326 'weak: total findings'
+Assert-Equal @($weak.Findings).Count 340 'weak: total findings'
 Assert-Equal @($hard.Findings).Count 3 'hardened: total findings'
-Assert-Equal @($lap.Findings).Count 18 'laptop: total findings'
-Assert-Equal @($dc.Findings).Count 31 'dc: total findings'
+Assert-Equal @($lap.Findings).Count 22 'laptop: total findings'
+Assert-Equal @($dc.Findings).Count 35 'dc: total findings'
 Assert-Equal @($part.Findings).Count 3 'partial: total findings'
 $all = @($weak.Findings) + @($hard.Findings) + @($lap.Findings) + @($dc.Findings) + @($part.Findings)
-Assert-Equal ((@('Critical', 'High', 'Medium', 'Low') | ForEach-Object { $s = $_; @($all | Where-Object { $_.Severity -eq $s }).Count }) -join '/') '2/89/150/140' 'fleet: severity split'
+Assert-Equal ((@('Critical', 'High', 'Medium', 'Low') | ForEach-Object { $s = $_; @($all | Where-Object { $_.Severity -eq $s }).Count }) -join '/') '2/101/157/143' 'fleet: severity split'
 # A date in a finding is the date the snapshot holds, never the one this engine formats: ConvertFrom-Json
 # turns an ISO string into a DateTime on PowerShell 7 and leaves it a string on 5.1, so interpolating
 # the value as it comes wrote "09/28/2026 23:41:00" on one engine and "2026-09-28T23:41:00Z" on the
@@ -381,6 +381,33 @@ Assert-True (-not (Has $weak 'task_binary_writable' 'task: \UserSync -> C:\Users
 Assert-True (Has $weak 'risky_listener' 'tcp/5985 (WinRM over HTTP)') 'WinRM HTTP flagged on a workstation'
 Assert-True (-not (Has $weak 'risky_listener' 'tcp/3306 (MySQL)')) 'loopback listener ignored'
 Assert-Equal @($weak.Findings | Where-Object { $_.Type -eq 'risky_listener' -and $_.Object -like 'tcp/5900*' }).Count 1 'same port on IPv4 and IPv6 reported once'
+Assert-True ((Has $weak 'risky_listener' 'tcp/11434 (Ollama)') -and -not (Has $weak 'risky_listener' 'tcp/2375 (Docker API (no TLS))')) 'AI model server and Docker API: reported on a non-loopback address, ignored on loopback'
+# 3.5: Secure Boot certificates, secrets in profiles, traces in the event logs, certification authority
+# settings, Kernel DMA Protection, startup hooks, module folders, Remote Registry, remote SAM.
+Assert-True ((Has $lap 'secure_boot_ca_2023_missing' 'Secure Boot certificates' 'Medium') -and -not (Has $hard 'secure_boot_ca_2023_missing') -and -not (Has $weak 'secure_boot_ca_2023_missing')) 'Secure Boot 2023 certificates: a laptop still on the 2011 chain is reported, a host that is current or has no Secure Boot is not'
+Assert-True ((Has $lap 'kernel_dma_protection_off' 'Kernel DMA Protection' 'Low') -and -not (Has $hard 'kernel_dma_protection_off')) 'Kernel DMA Protection: a physical laptop without it is reported, a virtual machine is not'
+Assert-True ((Has $weak 'developer_secrets_on_disk' 'profile: jsmith' 'High') -and @($weak.Findings | Where-Object { $_.Type -eq 'developer_secrets_on_disk' -and $_.Detail -match 'AWS access keys, Kubernetes credentials, npm token' }).Count -eq 1) 'developer secrets: three kinds in one profile are High and named, never their content'
+Assert-True ((Has $weak 'event_log_cleared' 'Security log' 'High') -and (Has $lap 'event_log_cleared' 'System log' 'Medium') -and -not (Has $hard 'event_log_cleared')) 'cleared logs: the Security log is High, the System log Medium, a clean host has none'
+Assert-True ((Has $weak 'defender_recent_detection' 'Defender detections (30 days)' 'High') -and (Has $weak 'defender_recent_detection' 'Defender protection switched off (30 days)' 'High') -and (Has $lap 'defender_recent_detection' 'Defender detections (30 days)' 'Medium') -and -not (Has $lap 'defender_recent_detection' 'Defender protection switched off (30 days)')) 'Defender events: a failed action or a protection switched off is High, a plain detection Medium'
+Assert-True ((Has $weak 'service_install_suspicious' 'service: PSEXESVC' 'High') -and (Has $weak 'service_install_suspicious' 'service: WinUpdSvc' 'High') -and @($weak.Findings | Where-Object { $_.Type -eq 'service_install_suspicious' }).Count -eq 2) 'service installs: a program on a share and one in a user folder are reported by name'
+Assert-True ((Has $dc 'adcs_ca_weak_config' 'CA setting: EDITF_ATTRIBUTESUBJECTALTNAME2' 'High') -and (Has $dc 'adcs_ca_weak_config' 'CA setting: IF_ENFORCEENCRYPTICERTREQUEST' 'Medium') -and (Has $dc 'adcs_ca_weak_config' 'CA setting: SID security extension disabled' 'High') -and (Has $dc 'adcs_ca_weak_config' 'CA web enrollment' 'Medium') -and -not (Has $hard 'adcs_ca_weak_config')) 'ADCS: ESC6, ESC11, ESC16 and web enrollment are judged on a certification authority; a host without one has nothing'
+Assert-True ((Has $weak 'persistence_startup_hook' 'cmd.exe AutoRun (machine)' 'Medium') -and (Has $weak 'persistence_startup_hook' 'screen saver: jsmith' 'High') -and (Has $weak 'persistence_startup_hook' 'Active Setup: {0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9}' 'High') -and (Has $weak 'persistence_startup_hook' 'profiler variables: jsmith' 'High') -and -not (Has $hard 'persistence_startup_hook') -and @($weak.Findings | Where-Object { $_.Type -eq 'persistence_startup_hook' }).Count -eq 4) 'startup hooks: cmd AutoRun, a screen saver in a user folder, an unsigned Active Setup stub and per-user profiler variables are reported; Windows'' own Active Setup entry is not'
+Assert-True ((Has $weak 'psmodulepath_writable' 'module folder: C:\Tools\PSModules' 'High') -and -not (Has $hard 'psmodulepath_writable')) 'PSModulePath: a folder every authenticated user may write is High, the stock ones are not reported'
+Assert-True ((Has $weak 'remote_registry_running' 'service: RemoteRegistry' 'Low') -and (Has $weak 'restrict_remote_sam_missing' 'RestrictRemoteSAM' 'Low') -and -not (Has $hard 'restrict_remote_sam_missing') -and -not (Has $hard 'remote_registry_running')) 'Remote Registry and remote SAM: reported when on and unset, not on the hardened server'
+$newTypes35 = @('secure_boot_ca_2023_missing', 'kernel_dma_protection_off', 'developer_secrets_on_disk', 'event_log_cleared', 'defender_recent_detection', 'service_install_suspicious', 'adcs_ca_weak_config', 'persistence_startup_hook', 'psmodulepath_writable', 'remote_registry_running', 'restrict_remote_sam_missing')
+Assert-Equal @($hard.Findings | Where-Object { $_.Type -in $newTypes35 }).Count 0 '3.5 checks: the hardened server triggers none of them'
+# A snapshot from a 3.4 collector has none of the new fields: they are listed as not evaluated, never as clean.
+$old35 = Import-HostSnapshot (Join-Path $fleet 'hostsnapshot_weak.json')
+$old35.boot.PSObject.Properties.Remove('secureBootServicing')
+foreach ($f in 'securityPropertiesAvailable', 'restrictRemoteSam') { $old35.credentialProtection.PSObject.Properties.Remove($f) }
+$old35.credentialExposure.PSObject.Properties.Remove('devSecrets')
+foreach ($f in 'activeSetup', 'cmdAutoRun', 'screensavers', 'userProfilerEnv', 'psModulePath') { $old35.loadPoints.PSObject.Properties.Remove($f) }
+$old35.PSObject.Properties.Remove('eventIndicators'); $old35.PSObject.Properties.Remove('adcs')
+$old35.meta.sectionsCollected = @($old35.meta.sectionsCollected | Where-Object { $_ -notin 'eventIndicators', 'adcs' })
+$old35Res = Invoke-HostChecks -Snapshot $old35 -Config $config
+$old35Ne = @($old35Res.NotEvaluated | ForEach-Object { $_.Type })
+$old35Types = @($newTypes35 | Where-Object { $_ -notin 'adcs_ca_weak_config', 'remote_registry_running' })
+Assert-True (@($old35Types | Where-Object { $old35Ne -notcontains $_ }).Count -eq 0 -and @($old35Res.Findings | Where-Object { $_.Type -in $old35Types }).Count -eq 0) '3.5 checks: a snapshot from an older collector lists them as not evaluated and judges none of them'
 Assert-True (Has $lap 'os_support_ending') 'Windows 11 23H2 Enterprise: support ending'
 Assert-True (Has $weak 'os_unsupported' 'Windows 10 22H2 Home/Pro') 'Windows 10 22H2 Pro: out of support'
 
@@ -394,7 +421,7 @@ Assert-True (Has $dc 'spooler_on_dc') 'spooler running on a DC'
 
 # Not evaluated: never silently clean.
 $neTypes = @($part.NotEvaluated | ForEach-Object { $_.Type } | Sort-Object)
-Assert-Equal $neTypes.Count 71 'partial: checks not evaluated'
+Assert-Equal $neTypes.Count 76 'partial: checks not evaluated'
 foreach ($t in 'defender_realtime_off', 'defender_tamper_off', 'defender_signatures_stale', 'defender_exclusion', 'asr_standard_rules_missing',
     'bitlocker_os_volume_off', 'bitlocker_tpm_only', 'bitlocker_data_volume_off', 'audit_policy_gaps', 'cmdline_audit_off', 'security_log_small',
     'local_admin_member', 'service_binary_writable', 'task_binary_writable', 'autorun_writable', 'credential_guard_off') {
@@ -443,16 +470,16 @@ Compress-Archive -LiteralPath (Join-Path $fleet 'hostsnapshot_laptop.json') -Des
 $mainArgs = @{ Snapshot = @($fleet, $zipDir); OutHtml = (Join-Path $out 'r.html'); OutJsonl = (Join-Path $out 'r.jsonl'); OutRemediation = (Join-Path $out 'rem'); Nis2Acn = $true }
 & (Join-Path $root 'HostBadger.ps1') @mainArgs *>&1 | Out-Null
 $csv = @(Import-Csv (Join-Path $out 'r.csv'))
-Assert-Equal $csv.Count 383 'end to end: findings CSV (zip read, older duplicate ignored)'
+Assert-Equal $csv.Count 405 'end to end: findings CSV (zip read, older duplicate ignored)'
 Assert-Equal @($csv | Where-Object { $_.Host -eq 'LT-SALES-112' -and $_.Type -eq 'os_support_ending' } | ForEach-Object { $_.Detail -match '39 days' }).Count 1 'newest snapshot of a host used'
 $html = [System.IO.File]::ReadAllText((Join-Path $out 'r.html'))
 Assert-True ($html -match 'Incomplete coverage' -and $html -match 'WKS-HR-004') 'report lists not evaluated checks with the host'
 Assert-True ($html -match '5 hosts' -and $html -match 'Weakest: WKS-ACCT-017') 'fleet cards'
 Assert-True ($html -notmatch '(?:href|src)\s*=\s*["'']?https?://(?!attack\.mitre\.org)' -and $html -notmatch 'url\(\s*["'']?https?:') 'report has no external links except MITRE'
 $lines = @(Get-Content (Join-Path $out 'r.jsonl'))
-Assert-Equal $lines.Count 388 'JSON Lines: 383 findings + 5 host summaries'
+Assert-Equal $lines.Count 410 'JSON Lines: 405 findings + 5 host summaries'
 $parsed = @($lines | ForEach-Object { $_ | ConvertFrom-Json })
-Assert-Equal @($parsed | Where-Object { $_.event_type -eq 'host_summary' -and $_.host -eq 'WKS-HR-004' -and $_.not_evaluated -eq 71 }).Count 1 'host summary carries the not evaluated count'
+Assert-Equal @($parsed | Where-Object { $_.event_type -eq 'host_summary' -and $_.host -eq 'WKS-HR-004' -and $_.not_evaluated -eq 76 }).Count 1 'host summary carries the not evaluated count'
 $id1 = @($parsed | Where-Object { $_.check -eq 'uac_disabled' })[0].finding_id
 # Recent attacks: for each vector, the hosts a check of it reports something on (exposed), the hosts
 # where none of its checks could be judged, and the rest. Not a detection: the condition on the host.
@@ -489,7 +516,8 @@ Assert-True (@(@($raShadowCov | Where-Object { $_.Name -like 'Ransomware clearin
 Assert-True ($html -match 'Would make it worse, but is not what it needs') 'report: the recent attacks panel names the context conditions apart'
 Assert-True ($html -match 'Protection against recent attacks' -and $html -match 'exposed on \d+ host') 'report: the recent attacks panel is in the dashboard'
 $raSum = @($parsed | Where-Object { $_.event_type -eq 'host_summary' -and $_.host -eq 'WKS-ACCT-017' })[0]
-Assert-True ([int]$raSum.recent_attacks_total -eq $raFleet.Count -and @($raSum.recent_attacks_exposed).Count -gt 0 -and [int]$raSum.recent_attacks_judged -gt 0) 'JSON Lines: the host summary carries the recent attacks it is exposed to'
+# The ADCS vector needs a certification authority, which a workstation cannot have: it is left out of that host's total.
+Assert-True ([int]$raSum.recent_attacks_total -eq ($raFleet.Count - 1) -and @($raSum.recent_attacks_exposed).Count -gt 0 -and [int]$raSum.recent_attacks_judged -gt 0) 'JSON Lines: the host summary carries the recent attacks it is exposed to'
 
 # Attack paths: the chains of data\attack-paths.json, stage by stage. A stage is open when a check of
 # it reports its condition, grey when nothing about it could be judged (never clean), and a chain is
@@ -610,7 +638,7 @@ $args2 = @{ Snapshot = @($fixed); OutHtml = (Join-Path $out2 'r.html'); OutJsonl
 & (Join-Path $root 'HostBadger.ps1') @args2 *>&1 | Out-Null
 $csv2 = @(Import-Csv (Join-Path $out2 'r.csv'))
 # 365 - 5 (partial host not collected; with it gone the hardened server shares its LocalAdm password with nobody) - 1 (UAC fixed) - 1 (SMBv1 accepted) - 2 (NetBIOS accepted) = 356
-Assert-Equal $csv2.Count 374 'second run: fixed, accepted and missing-host findings gone'
+Assert-Equal $csv2.Count 396 'second run: fixed, accepted and missing-host findings gone'
 Assert-True (@($csv2 | Where-Object { $_.Type -eq 'guest_enabled' }).Count -eq 1) 'expired exception ignored'
 $j2 = @(Get-Content (Join-Path $out2 'r.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
 $resolved = @($j2 | Where-Object { $_.event_type -eq 'resolved' })
@@ -674,7 +702,7 @@ $baseCsv = @(Import-Csv (Join-Path $out 'r.csv'))
 $polGone = @($baseCsv | Where-Object { $_.Type -eq 'bloatware_installed' -or $_.Type -like 'stig_*' -or $_.Type -eq 'service_binary_writable' }).Count
 Assert-True ($polGone -gt 0 -and $polCsv.Count -eq $baseCsv.Count - $polGone -and @($polCsv | Where-Object { $_.Type -like 'stig_*' -or $_.Type -in 'bloatware_installed', 'service_binary_writable' }).Count -eq 0) 'policy: the checks it turns off (exact names and a pattern) leave the report, and nothing else does'
 $polHr = @(Get-Content (Join-Path $polOut 'r.jsonl') | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event_type -eq 'host_summary' -and $_.host -eq 'WKS-HR-004' })[0]
-Assert-True (@($polHr.policy_disabled_checks) -contains 'service_binary_writable' -and @($polHr.not_evaluated_checks) -notcontains 'service_binary_writable' -and $polHr.not_evaluated -eq 69) 'policy: a check it turns off is listed apart, not as "not evaluated" (71 less service_binary_writable and stig_defender)'
+Assert-True (@($polHr.policy_disabled_checks) -contains 'service_binary_writable' -and @($polHr.not_evaluated_checks) -notcontains 'service_binary_writable' -and $polHr.not_evaluated -eq 74) 'policy: a check it turns off is listed apart, not as "not evaluated" (76 less service_binary_writable and stig_defender)'
 $polHtml = [System.IO.File]::ReadAllText((Join-Path $polOut 'r.html'))
 Assert-True ($polHtml -match 'Turned off by the policy &ldquo;Contoso baseline&rdquo;' -and $polHtml -match 'consumer apps allowed on this fleet') 'policy: the report names the policy, the checks and the reason'
 $polBad = Join-Path $work 'policy_bad.json'
@@ -696,8 +724,8 @@ $remFiles = @(Get-ChildItem (Join-Path $out 'rem') -Filter 'remediate_*.ps1' -Er
 Assert-Equal ($remFiles.Name -join ',') 'remediate_DC01.ps1,remediate_LT-SALES-112.ps1,remediate_WKS-ACCT-017.ps1' 'remediation: a script only for hosts with a fixable finding'
 $remWeak = New-RemediationScript -HostName 'WKS-ACCT-017' -Role 'workstation' -Findings $all -Config $config -CollectedUtc '2026-10-01 08:00' -ToolVersion 'test'
 $remDc = New-RemediationScript -HostName 'DC01' -Role 'dc' -Findings $all -Config $config -CollectedUtc '2026-10-01 08:00' -ToolVersion 'test'
-Assert-Equal "$($remWeak.ActionCount)/$($remWeak.FixableFindings)/$($remWeak.TotalFindings)" '92/90/326' 'remediation: weak host settings / findings with a script / findings'
-Assert-Equal "$($remDc.ActionCount)/$($remDc.FixableFindings)/$($remDc.TotalFindings)" '8/8/31' 'remediation: domain controller settings / findings with a script / findings'
+Assert-Equal "$($remWeak.ActionCount)/$($remWeak.FixableFindings)/$($remWeak.TotalFindings)" '94/92/340' 'remediation: weak host settings / findings with a script / findings'
+Assert-Equal "$($remDc.ActionCount)/$($remDc.FixableFindings)/$($remDc.TotalFindings)" '8/8/35' 'remediation: domain controller settings / findings with a script / findings'
 Assert-Equal @(New-RemediationScript -HostName 'SRV-APP-02' -Role 'server' -Findings $all -Config $config -CollectedUtc 'x' -ToolVersion 'test').ActionCount 0 'remediation: hardened server has nothing to fix'
 # Every check type that promises a script must produce one for at least one finding of the fleet. A
 # typo in an Object would otherwise hide it.
@@ -1346,7 +1374,7 @@ $noStigRes = Invoke-HostChecks -Snapshot $noStig -Config $config
 Assert-True (@($noStigRes.NotEvaluated | Where-Object { $_.Type -like 'stig_*' -and $_.Reason -match "section 'stig' not in the snapshot" }).Count -eq 11 -and @($noStigRes.Findings | Where-Object { $_.Type -like 'stig_*' }).Count -eq 0) 'STIG: a snapshot without the stig section lists the rules as not evaluated, never as clean'
 $skipOut = Join-Path $work 'skipstig'; New-Item -ItemType Directory -Path $skipOut -Force | Out-Null
 $skipRun = & (Join-Path $root 'HostBadger.ps1') -Snapshot $fleet -OutHtml (Join-Path $skipOut 'r.html') -SkipStig *>&1 | Out-String
-Assert-True (@(Import-Csv (Join-Path $skipOut 'r.csv') | Where-Object { $_.Type -like 'stig_*' }).Count -eq 0 -and @(Import-Csv (Join-Path $skipOut 'r.csv')).Count -eq 356) 'STIG: -SkipStig leaves the STIG findings out and nothing else'
+Assert-True (@(Import-Csv (Join-Path $skipOut 'r.csv') | Where-Object { $_.Type -like 'stig_*' }).Count -eq 0 -and @(Import-Csv (Join-Path $skipOut 'r.csv')).Count -eq 378) 'STIG: -SkipStig leaves the STIG findings out and nothing else'
 # The progress cursor draws only on an interactive console, moves its frame, and clears its line.
 $script:SpinEnabled = $null; $script:SpinWidth = 0; Step-Spinner 'x' 6>&1 | Out-Null
 Assert-True ($script:SpinEnabled -eq $false -or [Console]::IsOutputRedirected -eq $false) 'spinner: off when output is redirected'
@@ -1386,7 +1414,7 @@ Assert-True ($showHtml -match 'Summary by framework' -and $showHtml -match 'E8: 
 Assert-True ([regex]::Match($showHtml, '(?s)Summary by category</h2>.*?</table>').Value -notmatch '<td>DISA STIG</td>' -and [regex]::Match($showHtml, '(?s)Summary by framework</h2>.*?</table>').Value -match '<td>DISA STIG') 'report: DISA STIG is in the summary by framework, not in the summary by category'
 Assert-True ((Get-DashboardHtml -Hosts @([PSCustomObject]@{ Name = 'h'; Role = 'workstation'; Score = [PSCustomObject]@{ Score = 48; Grade = 'D' }; StigByType = @{}; NotEvaluated = @(); OptionalOff = @(); StigEvaluated = 0 }) -All @() -Shown @() -Title 't') -match 'Partial protection') 'dashboard: the verdict follows the grades (48, grade D, is partial protection)'
 Assert-True ($hideHtml -match 'DISA STIG compliance' -and $hideHtml -match 'Hidden from this report: \d+ CIS-based and 27 DISA STIG' -and $hideHtml -notmatch 'WN11 V-253260' -and $hideHtml -notmatch 'CIS 18\.10\.7\.3' -and $hideHtml.Length -lt $showHtml.Length) 'report: -HideCis -HideStig leave the findings out and keep the charts'
-Assert-Equal @(Import-Csv (Join-Path $hideOut 'hide.csv')).Count 383 'report: hidden findings stay in the CSV'
+Assert-Equal @(Import-Csv (Join-Path $hideOut 'hide.csv')).Count 405 'report: hidden findings stay in the CSV'
 $aiNo = Join-Path $hideOut 'ai_no.txt'; $aiYes = Join-Path $hideOut 'ai_yes.txt'
 & (Join-Path $root 'HostBadger.ps1') -Snapshot $fleet -OutHtml (Join-Path $hideOut 'a.html') -AiDryRun $aiNo *>&1 | Out-Null
 & (Join-Path $root 'HostBadger.ps1') -Snapshot $fleet -OutHtml (Join-Path $hideOut 'b.html') -AiDryRun $aiYes -AiIncludeStig *>&1 | Out-Null
@@ -1857,7 +1885,7 @@ $zipBytes = [System.IO.File]::ReadAllBytes($weakZip); Remove-Item -LiteralPath $
 $pwSnap = Join-Path $encDir 'pw'; New-Item -ItemType Directory -Path $pwSnap -Force | Out-Null
 [System.IO.File]::WriteAllBytes((Join-Path $pwSnap 'hostsnapshot_WKS-ACCT-017_20261001080000.hbx'), (Protect-SnapshotBytes -Data $zipBytes -Password 'Corr3ct-h0rse'))
 $encPw = & (Join-Path $root 'HostBadger.ps1') -Snapshot $pwSnap -OutHtml (Join-Path $encDir 'pw.html') -SnapshotPassword (ConvertTo-SecureString 'Corr3ct-h0rse' -AsPlainText -Force) *>&1 | Out-String
-Assert-Equal @(Import-Csv (Join-Path $encDir 'pw.csv')).Count 326 'encryption: a password snapshot opens with -SnapshotPassword and gives the same findings'
+Assert-Equal @(Import-Csv (Join-Path $encDir 'pw.csv')).Count 340 'encryption: a password snapshot opens with -SnapshotPassword and gives the same findings'
 $encBad = & (Join-Path $root 'HostBadger.ps1') -Snapshot $pwSnap -OutHtml (Join-Path $encDir 'bad.html') -SnapshotPassword (ConvertTo-SecureString 'wrong' -AsPlainText -Force) *>&1 | Out-String
 Assert-True ($encBad -match 'wrong password, or the file is damaged' -and $encBad -match 'No readable snapshot') 'encryption: a wrong password is reported and the host is skipped'
 $hbxBytes = [System.IO.File]::ReadAllBytes((Join-Path $pwSnap 'hostsnapshot_WKS-ACCT-017_20261001080000.hbx'))
@@ -1872,7 +1900,7 @@ $pfxFile = Join-Path $encDir 't.pfx'; [System.IO.File]::WriteAllBytes($pfxFile, 
 $certSnap = Join-Path $encDir 'cert'; New-Item -ItemType Directory -Path $certSnap -Force | Out-Null
 [System.IO.File]::WriteAllBytes((Join-Path $certSnap 'hostsnapshot_WKS-ACCT-017_20261001080000.hbx'), (Protect-SnapshotBytes -Data $zipBytes -Certificate (Get-EncryptionCertificate $cerFile)))
 & (Join-Path $root 'HostBadger.ps1') -Snapshot $certSnap -OutHtml (Join-Path $encDir 'cert.html') -SnapshotPfx $pfxFile -SnapshotPfxPassword (ConvertTo-SecureString 'pfx-pw' -AsPlainText -Force) *>&1 | Out-Null
-Assert-Equal @(Import-Csv (Join-Path $encDir 'cert.csv')).Count 326 'encryption: a certificate snapshot opens with the private key in -SnapshotPfx'
+Assert-Equal @(Import-Csv (Join-Path $encDir 'cert.csv')).Count 340 'encryption: a certificate snapshot opens with the private key in -SnapshotPfx'
 $encNoKey = & (Join-Path $root 'HostBadger.ps1') -Snapshot $certSnap -OutHtml (Join-Path $encDir 'nokey.html') *>&1 | Out-String
 Assert-True ($encNoKey -match 'private key is not available here') 'encryption: without the private key the snapshot is not read, and says why'
 $noKevHtml = [System.IO.File]::ReadAllText((Join-Path $hideOut 'show.html'))

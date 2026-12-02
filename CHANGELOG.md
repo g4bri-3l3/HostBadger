@@ -6,6 +6,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Releases are numbered major.minor: a new minor for new features and fixes, a
 new major if the snapshot or the JSON Lines format ever breaks.
 
+## [3.5] - 2026-12-02
+### Added
+- **Eleven checks, 247 in all**, from a review of what the detections left out:
+  - `secure_boot_ca_2023_missing`: Secure Boot is on but the 2023 certificates are not in
+    place (`UEFICA2023Status` is not Updated). The Microsoft certificates of 2011 expire in
+    2026 and the revocations against BlackLotus-class bootkits depend on the new chain.
+  - `developer_secrets_on_disk`: AWS, Azure, Google Cloud, Kubernetes, Docker, Git, npm,
+    PyPI, GitHub CLI and Terraform secrets, and PEM SSH keys without a passphrase, kept in
+    clear in a profile. Only the kind of secret is recorded, never the content; three or
+    more kinds in one profile is High.
+  - `event_log_cleared`, `defender_recent_detection`, `service_install_suspicious`: a new
+    `eventIndicators` section reads counts and dates from the event logs (Security 1102 and
+    System 104 cleared in 90 days; Defender 1116, 1118, 1119, 5001, 5010, 5012 in 30 days; System
+    7045 services whose program is on a share, in a user-writable folder or a command
+    interpreter, or that carry the name of PsExec and its relatives). No message, user or
+    command line is kept; a standard-user collection says the Security log was not readable.
+  - `adcs_ca_weak_config`: a new `adcs` section reads the registry of a Certificate Services
+    host: EDITF_ATTRIBUTESUBJECTALTNAME2 (ESC6), a missing IF_ENFORCEENCRYPTICERTREQUEST
+    (ESC11), the SID extension disabled for the CA (ESC16) and the web enrollment pages (ESC8).
+  - `kernel_dma_protection_off` (Win32_DeviceGuard, physical hosts only),
+    `persistence_startup_hook` (cmd.exe AutoRun, screen savers, Active Setup stubs, per-user
+    .NET profiler variables), `psmodulepath_writable` (a machine PSModulePath folder users
+    can write), `remote_registry_running` and `restrict_remote_sam_missing`
+    (`RestrictRemoteSAM`).
+- Fix scripts for `remote_registry_running` and `restrict_remote_sam_missing`.
+- **Risky listeners**: Docker API without TLS (2375), Ollama (11434), LM Studio (1234),
+  Jupyter (8888), CouchDB, etcd, the Kubernetes API and kubelet, when they listen on an
+  address other than loopback.
+- **EDR and endpoint protection products**: Kaspersky, Malwarebytes, Webroot, WithSecure,
+  Cisco Secure Endpoint, FortiEDR, Tanium, Check Point Harmony, WatchGuard / Panda, Rapid7,
+  Avast / AVG, Norton and Deep Instinct no longer read as "no EDR" (`edr_not_found`,
+  `sysmon_missing`, `log_forwarding_missing`).
+- Remote access tools: ToDesk, UltraViewer, HopToDesk, Sunlogin, Pulseway, Datto RMM, Syncro,
+  Tactical RMM, Level, DWService, ManageEngine and Iperius.
+- Command patterns for a browser started with `--remote-debugging-port`, `wmic process call
+  create` and `forfiles /c <interpreter>`.
+- `data\recent-attacks.json`: four new vectors (bootkits, ADCS abuse, PsExec-style lateral
+  movement, cloud keys stolen from developer profiles) and the new checks added to six
+  existing ones.
+
+### Checked and left alone
+- `defender_network_blocks_off` judges `BruteForceProtectionConfiguredState` and
+  `RemoteEncryptionProtectionConfiguredState` equal to 0 ("not configured"). That is what a
+  host without the policy reports, and CIS counts it as not conforming, so the finding stays.
+
 ## [3.4] - 2026-11-25
 ### Added
 - **HostBadger on the PowerShell Gallery.** `Install-Module HostBadger` installs the

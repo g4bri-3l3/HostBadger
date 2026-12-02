@@ -27,7 +27,7 @@ is weak. It works in two steps. A single PowerShell script takes a
 Lines for a SIEM. Hand it one snapshot or a folder with hundreds and you get
 the whole fleet in one report, or one report per host.
 
-- **236 checks** and about 1,700 settings: 223 hand-written checks plus 1475 DISA
+- **247 checks** and about 1,700 settings: 234 hand-written checks plus 1475 DISA
   STIG registry rules, with the CIS Windows 11 benchmark as the baseline, and
   the drivers matched against 2,198 known vulnerable or malicious driver files
   (LOLDrivers). The vectors of the attacks reported between 2022 and 2026 are
@@ -705,6 +705,10 @@ nothing about and why, is in
 | Office macros as the way in (trusted locations, unsigned macros) | 2022-26 | `office_trusted_location_risky`, `office_macro_settings_weak` |
 | Turning the antivirus off before the payload | 2022-26 | `defender_service_disabled`, `defender_tamper_off`, `defender_exclusion` |
 | Reuse of a local account nobody watches | 2022-26 | `local_account_dormant`, `local_admin_password_shared`, `laps_not_configured` |
+| Bootkits that run before Windows (BlackLotus and successors) | 2023-26 | `secure_boot_ca_2023_missing`, `secure_boot_off`, `boot_integrity_weakened` |
+| Active Directory Certificate Services abuse (ESC1 to ESC16) | 2021-26 | `adcs_ca_weak_config` |
+| PsExec-style lateral movement and service installs | 2022-26 | `service_install_suspicious`, `remote_registry_running`, `restrict_remote_sam_missing` |
+| Cloud keys and tokens stolen from developer profiles | 2024-26 | `developer_secrets_on_disk` |
 
 ### Attack paths
 
