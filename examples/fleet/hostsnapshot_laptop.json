@@ -50,6 +50,8 @@
       "shares",
       "dns",
       "surface",
+      "eventIndicators",
+      "adcs",
       "updatesPending"
     ],
     "collectionErrors": []
@@ -61,8 +63,8 @@
     "domainRole": 1,
     "role": "workstation",
     "machineSid": "S-1-5-21-7000000001-7000000002-7000000003",
-    "manufacturer": "Contoso",
-    "model": "Virtual",
+    "manufacturer": "Contoso Devices",
+    "model": "Latitude 7440",
     "hypervisor": true,
     "os": {
       "caption": "Microsoft Windows 11 Enterprise",
@@ -230,6 +232,12 @@
   "boot": {
     "secureBootEnabled": true,
     "firmware": "UEFI",
+    "secureBootServicing": {
+      "uefiCa2023Status": "NotStarted",
+      "uefiCa2023Capable": 0,
+      "uefiCa2023Error": null,
+      "availableUpdates": 0
+    },
     "winRe": {
       "configured": true,
       "enabled": true,
@@ -251,7 +259,13 @@
     "lmCompatibilityLevel": 5,
     "noLmHash": 1,
     "restrictAnonymous": 1,
-    "restrictAnonymousSam": 1
+    "restrictAnonymousSam": 1,
+    "securityPropertiesAvailable": [
+      1,
+      2,
+      5
+    ],
+    "restrictRemoteSam": "O:BAG:BAD:(A;;RC;;;BA)"
   },
   "network": {
     "smb1ServerEnabled": false,
@@ -360,7 +374,9 @@
   "powershell": {
     "scriptBlockLogging": 1,
     "moduleLogging": 1,
+    "moduleLoggingNames": [],
     "transcription": 1,
+    "transcriptionDir": null,
     "v2EngineVersion": "",
     "v2EngineFile": false,
     "v2ClrFile": false
@@ -873,6 +889,7 @@
       "enableVirtualization": 1
     },
     "wpadDisabled": 1,
+    "allowTelemetry": 1,
     "noAutoUpdate": 0,
     "enableSmartScreen": 1,
     "fileAssociations": [
@@ -4052,7 +4069,8 @@
       }
     ],
     "gppFiles": [],
-    "psHistory": []
+    "psHistory": [],
+    "devSecrets": []
   },
   "persistence": {
     "wmiConsumers": [],
@@ -4303,6 +4321,32 @@
     "officeTestMachine": [],
     "officeProfiles": [],
     "userHivesRead": 1,
+    "activeSetup": [
+      {
+        "component": "{89820200-ECBD-11cf-8B85-00AA005B4340}",
+        "stubPath": "C:\\Windows\\System32\\regsvr32.exe /s /n /i:U shell32.dll",
+        "executable": "C:\\Windows\\System32\\regsvr32.exe",
+        "inWindows": true,
+        "exists": null,
+        "signer": null,
+        "status": null
+      }
+    ],
+    "cmdAutoRun": [],
+    "screensavers": [],
+    "userProfilerEnv": [],
+    "psModulePath": [
+      {
+        "dir": "C:\\Program Files\\WindowsPowerShell\\Modules",
+        "exists": true,
+        "writableBy": []
+      },
+      {
+        "dir": "C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules",
+        "exists": true,
+        "writableBy": []
+      }
+    ],
     "runDialog": [
       {
         "user": "jsmith",
@@ -4542,5 +4586,39 @@
     "helloForBusiness": null,
     "firewallUserApps": [],
     "namedPipes": null
+  },
+  "eventIndicators": {
+    "securityLogCleared": {
+      "readable": true,
+      "windowDays": 90,
+      "count": 0,
+      "lastUtc": null
+    },
+    "systemLogCleared": {
+      "readable": true,
+      "windowDays": 90,
+      "count": 1,
+      "lastUtc": "2026-09-12T16:40:00Z"
+    },
+    "defender": {
+      "readable": true,
+      "windowDays": 30,
+      "detections": 2,
+      "actionFailed": 0,
+      "protectionOff": 0,
+      "lastDetectionUtc": "2026-09-20T08:30:00Z",
+      "lastProtectionOffUtc": null
+    },
+    "serviceInstalls": {
+      "readable": true,
+      "windowDays": 30,
+      "total": 3,
+      "suspicious": []
+    }
+  },
+  "adcs": {
+    "installed": false,
+    "webEnrollment": false,
+    "cas": []
   }
 }

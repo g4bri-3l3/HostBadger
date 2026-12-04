@@ -54,13 +54,13 @@ $lap = Invoke-One (Join-Path $fleet 'hostsnapshot_laptop.json')
 $dc = Invoke-One (Join-Path $fleet 'hostsnapshot_dc.json')
 $part = Invoke-One (Join-Path $fleet 'hostsnapshot_partial.json')
 
-Assert-Equal @($weak.Findings).Count 340 'weak: total findings'
+Assert-Equal @($weak.Findings).Count 341 'weak: total findings'
 Assert-Equal @($hard.Findings).Count 3 'hardened: total findings'
 Assert-Equal @($lap.Findings).Count 22 'laptop: total findings'
 Assert-Equal @($dc.Findings).Count 35 'dc: total findings'
 Assert-Equal @($part.Findings).Count 3 'partial: total findings'
 $all = @($weak.Findings) + @($hard.Findings) + @($lap.Findings) + @($dc.Findings) + @($part.Findings)
-Assert-Equal ((@('Critical', 'High', 'Medium', 'Low') | ForEach-Object { $s = $_; @($all | Where-Object { $_.Severity -eq $s }).Count }) -join '/') '2/101/157/143' 'fleet: severity split'
+Assert-Equal ((@('Critical', 'High', 'Medium', 'Low') | ForEach-Object { $s = $_; @($all | Where-Object { $_.Severity -eq $s }).Count }) -join '/') '2/101/157/144' 'fleet: severity split'
 # A date in a finding is the date the snapshot holds, never the one this engine formats: ConvertFrom-Json
 # turns an ISO string into a DateTime on PowerShell 7 and leaves it a string on 5.1, so interpolating
 # the value as it comes wrote "09/28/2026 23:41:00" on one engine and "2026-09-28T23:41:00Z" on the
@@ -105,6 +105,16 @@ Assert-True ($jsFix.Count -eq 1 -and $jsFix[0].Path -eq 'HKLM:\SOFTWARE\Classes\
 Assert-True (@($weak.Findings | Where-Object { $_.Type -eq 'bloatware_installed' -and $_.Detail -eq 'King games (Candy Crush...) (installed); Microsoft Solitaire Collection (provisioned for new users).' -and $_.Severity -eq 'Low' }).Count -eq 1 -and @($hard.Findings | Where-Object { $_.Type -eq 'bloatware_installed' }).Count -eq 0) 'bloatware: listed with where it is (installed, provisioned), Calculator and Photos left alone'
 $noAppx = Import-HostSnapshot (Join-Path $fleet 'hostsnapshot_weak.json'); $noAppx.meta.sectionsCollected = @($noAppx.meta.sectionsCollected | Where-Object { $_ -ne 'appx' })
 Assert-True (@((Invoke-HostChecks -Snapshot $noAppx -Config $config).NotEvaluated | Where-Object { $_.Type -eq 'bloatware_installed' -and $_.Reason -match "section 'appx' not in the snapshot" }).Count -eq 1) 'bloatware: a snapshot without the Store app list says so (not evaluated), never clean'
+# Bloatware and telemetry as information (Get-PrivacyStatus): the same functions as the two checks.
+$prWeak = Get-PrivacyStatus -Snapshot (Import-HostSnapshot (Join-Path $fleet 'hostsnapshot_weak.json')) -NotEvaluated @() -PolicyOff @()
+$prHard = Get-PrivacyStatus -Snapshot (Import-HostSnapshot (Join-Path $fleet 'hostsnapshot_hardened.json')) -NotEvaluated @() -PolicyOff @()
+Assert-True (@($weak.Findings | Where-Object { $_.Type -eq 'telemetry_active' -and $_.Severity -eq 'Low' -and $_.Found -match 'AllowTelemetry not set' }).Count -eq 1 -and @($hard.Findings | Where-Object { $_.Type -eq 'telemetry_active' }).Count -eq 0) 'telemetry: no policy and DiagTrack running is a finding, required level with the service gone is not'
+Assert-Equal "$($prWeak.Bloatware.State)/$($prWeak.Bloatware.Count)/$($prWeak.Telemetry.State)/$($prHard.Bloatware.State)/$($prHard.Telemetry.State)" 'found/2/active/none/off' 'privacy status: weak host has bloatware and active telemetry, hardened host neither'
+$prOff = Get-PrivacyStatus -Snapshot (Import-HostSnapshot (Join-Path $fleet 'hostsnapshot_weak.json')) -NotEvaluated @() -PolicyOff @('bloatware_installed', 'telemetry_active')
+$prOld = Import-HostSnapshot (Join-Path $fleet 'hostsnapshot_weak.json'); $prOld.hardening.PSObject.Properties.Remove('allowTelemetry')
+Assert-Equal "$($prOff.Bloatware.State)/$($prOff.Telemetry.State)/$((Get-PrivacyStatus -Snapshot $prOld -NotEvaluated @() -PolicyOff @()).Telemetry.State)" 'unknown/unknown/unknown' 'privacy status: a check turned off by the policy, or a snapshot without the field, is not judged, never clean'
+$prLim = Import-HostSnapshot (Join-Path $fleet 'hostsnapshot_weak.json'); $prLim.hardening.allowTelemetry = 1
+Assert-True ((Get-TelemetryState $prLim).State -eq 'limited' -and @((Invoke-HostChecks -Snapshot $prLim -Config $config).Findings | Where-Object { $_.Type -eq 'telemetry_active' }).Count -eq 0) 'telemetry: required level with the service running is shown as limited and is not a finding'
 # Adobe Acrobat Reader DC STIG (V2R1): two rules not configured on the Server 2025 host, which has Reader.
 Assert-Equal ((@($srv2025.Findings | Where-Object { $_.Type -eq 'stig_adobe' }) | ForEach-Object { $_.Object }) -join ';') 'ARDC V-213168: bEnhancedSecurityStandalone;ARDC V-213169: bEnhancedSecurityInBrowser' 'STIG Adobe: an installed Acrobat Reader is judged on its STIG, hosts without it are not'
 # Brave: the Chrome STIG rules read under Brave's policy key and Brave's own policies (not a DISA STIG).
@@ -470,14 +480,14 @@ Compress-Archive -LiteralPath (Join-Path $fleet 'hostsnapshot_laptop.json') -Des
 $mainArgs = @{ Snapshot = @($fleet, $zipDir); OutHtml = (Join-Path $out 'r.html'); OutJsonl = (Join-Path $out 'r.jsonl'); OutRemediation = (Join-Path $out 'rem'); Nis2Acn = $true }
 & (Join-Path $root 'HostBadger.ps1') @mainArgs *>&1 | Out-Null
 $csv = @(Import-Csv (Join-Path $out 'r.csv'))
-Assert-Equal $csv.Count 405 'end to end: findings CSV (zip read, older duplicate ignored)'
+Assert-Equal $csv.Count 406 'end to end: findings CSV (zip read, older duplicate ignored)'
 Assert-Equal @($csv | Where-Object { $_.Host -eq 'LT-SALES-112' -and $_.Type -eq 'os_support_ending' } | ForEach-Object { $_.Detail -match '39 days' }).Count 1 'newest snapshot of a host used'
 $html = [System.IO.File]::ReadAllText((Join-Path $out 'r.html'))
 Assert-True ($html -match 'Incomplete coverage' -and $html -match 'WKS-HR-004') 'report lists not evaluated checks with the host'
 Assert-True ($html -match '5 hosts' -and $html -match 'Weakest: WKS-ACCT-017') 'fleet cards'
 Assert-True ($html -notmatch '(?:href|src)\s*=\s*["'']?https?://(?!attack\.mitre\.org)' -and $html -notmatch 'url\(\s*["'']?https?:') 'report has no external links except MITRE'
 $lines = @(Get-Content (Join-Path $out 'r.jsonl'))
-Assert-Equal $lines.Count 410 'JSON Lines: 405 findings + 5 host summaries'
+Assert-Equal $lines.Count 411 'JSON Lines: 406 findings + 5 host summaries'
 $parsed = @($lines | ForEach-Object { $_ | ConvertFrom-Json })
 Assert-Equal @($parsed | Where-Object { $_.event_type -eq 'host_summary' -and $_.host -eq 'WKS-HR-004' -and $_.not_evaluated -eq 76 }).Count 1 'host summary carries the not evaluated count'
 $id1 = @($parsed | Where-Object { $_.check -eq 'uac_disabled' })[0].finding_id
@@ -638,7 +648,7 @@ $args2 = @{ Snapshot = @($fixed); OutHtml = (Join-Path $out2 'r.html'); OutJsonl
 & (Join-Path $root 'HostBadger.ps1') @args2 *>&1 | Out-Null
 $csv2 = @(Import-Csv (Join-Path $out2 'r.csv'))
 # 365 - 5 (partial host not collected; with it gone the hardened server shares its LocalAdm password with nobody) - 1 (UAC fixed) - 1 (SMBv1 accepted) - 2 (NetBIOS accepted) = 356
-Assert-Equal $csv2.Count 396 'second run: fixed, accepted and missing-host findings gone'
+Assert-Equal $csv2.Count 397 'second run: fixed, accepted and missing-host findings gone'
 Assert-True (@($csv2 | Where-Object { $_.Type -eq 'guest_enabled' }).Count -eq 1) 'expired exception ignored'
 $j2 = @(Get-Content (Join-Path $out2 'r.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
 $resolved = @($j2 | Where-Object { $_.event_type -eq 'resolved' })
@@ -724,7 +734,7 @@ $remFiles = @(Get-ChildItem (Join-Path $out 'rem') -Filter 'remediate_*.ps1' -Er
 Assert-Equal ($remFiles.Name -join ',') 'remediate_DC01.ps1,remediate_LT-SALES-112.ps1,remediate_WKS-ACCT-017.ps1' 'remediation: a script only for hosts with a fixable finding'
 $remWeak = New-RemediationScript -HostName 'WKS-ACCT-017' -Role 'workstation' -Findings $all -Config $config -CollectedUtc '2026-10-01 08:00' -ToolVersion 'test'
 $remDc = New-RemediationScript -HostName 'DC01' -Role 'dc' -Findings $all -Config $config -CollectedUtc '2026-10-01 08:00' -ToolVersion 'test'
-Assert-Equal "$($remWeak.ActionCount)/$($remWeak.FixableFindings)/$($remWeak.TotalFindings)" '94/92/340' 'remediation: weak host settings / findings with a script / findings'
+Assert-Equal "$($remWeak.ActionCount)/$($remWeak.FixableFindings)/$($remWeak.TotalFindings)" '94/92/341' 'remediation: weak host settings / findings with a script / findings'
 Assert-Equal "$($remDc.ActionCount)/$($remDc.FixableFindings)/$($remDc.TotalFindings)" '8/8/35' 'remediation: domain controller settings / findings with a script / findings'
 Assert-Equal @(New-RemediationScript -HostName 'SRV-APP-02' -Role 'server' -Findings $all -Config $config -CollectedUtc 'x' -ToolVersion 'test').ActionCount 0 'remediation: hardened server has nothing to fix'
 # Every check type that promises a script must produce one for at least one finding of the fleet. A
@@ -1374,7 +1384,7 @@ $noStigRes = Invoke-HostChecks -Snapshot $noStig -Config $config
 Assert-True (@($noStigRes.NotEvaluated | Where-Object { $_.Type -like 'stig_*' -and $_.Reason -match "section 'stig' not in the snapshot" }).Count -eq 11 -and @($noStigRes.Findings | Where-Object { $_.Type -like 'stig_*' }).Count -eq 0) 'STIG: a snapshot without the stig section lists the rules as not evaluated, never as clean'
 $skipOut = Join-Path $work 'skipstig'; New-Item -ItemType Directory -Path $skipOut -Force | Out-Null
 $skipRun = & (Join-Path $root 'HostBadger.ps1') -Snapshot $fleet -OutHtml (Join-Path $skipOut 'r.html') -SkipStig *>&1 | Out-String
-Assert-True (@(Import-Csv (Join-Path $skipOut 'r.csv') | Where-Object { $_.Type -like 'stig_*' }).Count -eq 0 -and @(Import-Csv (Join-Path $skipOut 'r.csv')).Count -eq 378) 'STIG: -SkipStig leaves the STIG findings out and nothing else'
+Assert-True (@(Import-Csv (Join-Path $skipOut 'r.csv') | Where-Object { $_.Type -like 'stig_*' }).Count -eq 0 -and @(Import-Csv (Join-Path $skipOut 'r.csv')).Count -eq 379) 'STIG: -SkipStig leaves the STIG findings out and nothing else'
 # The progress cursor draws only on an interactive console, moves its frame, and clears its line.
 $script:SpinEnabled = $null; $script:SpinWidth = 0; Step-Spinner 'x' 6>&1 | Out-Null
 Assert-True ($script:SpinEnabled -eq $false -or [Console]::IsOutputRedirected -eq $false) 'spinner: off when output is redirected'
@@ -1414,7 +1424,7 @@ Assert-True ($showHtml -match 'Summary by framework' -and $showHtml -match 'E8: 
 Assert-True ([regex]::Match($showHtml, '(?s)Summary by category</h2>.*?</table>').Value -notmatch '<td>DISA STIG</td>' -and [regex]::Match($showHtml, '(?s)Summary by framework</h2>.*?</table>').Value -match '<td>DISA STIG') 'report: DISA STIG is in the summary by framework, not in the summary by category'
 Assert-True ((Get-DashboardHtml -Hosts @([PSCustomObject]@{ Name = 'h'; Role = 'workstation'; Score = [PSCustomObject]@{ Score = 48; Grade = 'D' }; StigByType = @{}; NotEvaluated = @(); OptionalOff = @(); StigEvaluated = 0 }) -All @() -Shown @() -Title 't') -match 'Partial protection') 'dashboard: the verdict follows the grades (48, grade D, is partial protection)'
 Assert-True ($hideHtml -match 'DISA STIG compliance' -and $hideHtml -match 'Hidden from this report: \d+ CIS-based and 27 DISA STIG' -and $hideHtml -notmatch 'WN11 V-253260' -and $hideHtml -notmatch 'CIS 18\.10\.7\.3' -and $hideHtml.Length -lt $showHtml.Length) 'report: -HideCis -HideStig leave the findings out and keep the charts'
-Assert-Equal @(Import-Csv (Join-Path $hideOut 'hide.csv')).Count 405 'report: hidden findings stay in the CSV'
+Assert-Equal @(Import-Csv (Join-Path $hideOut 'hide.csv')).Count 406 'report: hidden findings stay in the CSV'
 $aiNo = Join-Path $hideOut 'ai_no.txt'; $aiYes = Join-Path $hideOut 'ai_yes.txt'
 & (Join-Path $root 'HostBadger.ps1') -Snapshot $fleet -OutHtml (Join-Path $hideOut 'a.html') -AiDryRun $aiNo *>&1 | Out-Null
 & (Join-Path $root 'HostBadger.ps1') -Snapshot $fleet -OutHtml (Join-Path $hideOut 'b.html') -AiDryRun $aiYes -AiIncludeStig *>&1 | Out-Null
@@ -1885,7 +1895,7 @@ $zipBytes = [System.IO.File]::ReadAllBytes($weakZip); Remove-Item -LiteralPath $
 $pwSnap = Join-Path $encDir 'pw'; New-Item -ItemType Directory -Path $pwSnap -Force | Out-Null
 [System.IO.File]::WriteAllBytes((Join-Path $pwSnap 'hostsnapshot_WKS-ACCT-017_20261001080000.hbx'), (Protect-SnapshotBytes -Data $zipBytes -Password 'Corr3ct-h0rse'))
 $encPw = & (Join-Path $root 'HostBadger.ps1') -Snapshot $pwSnap -OutHtml (Join-Path $encDir 'pw.html') -SnapshotPassword (ConvertTo-SecureString 'Corr3ct-h0rse' -AsPlainText -Force) *>&1 | Out-String
-Assert-Equal @(Import-Csv (Join-Path $encDir 'pw.csv')).Count 340 'encryption: a password snapshot opens with -SnapshotPassword and gives the same findings'
+Assert-Equal @(Import-Csv (Join-Path $encDir 'pw.csv')).Count 341 'encryption: a password snapshot opens with -SnapshotPassword and gives the same findings'
 $encBad = & (Join-Path $root 'HostBadger.ps1') -Snapshot $pwSnap -OutHtml (Join-Path $encDir 'bad.html') -SnapshotPassword (ConvertTo-SecureString 'wrong' -AsPlainText -Force) *>&1 | Out-String
 Assert-True ($encBad -match 'wrong password, or the file is damaged' -and $encBad -match 'No readable snapshot') 'encryption: a wrong password is reported and the host is skipped'
 $hbxBytes = [System.IO.File]::ReadAllBytes((Join-Path $pwSnap 'hostsnapshot_WKS-ACCT-017_20261001080000.hbx'))
@@ -1900,7 +1910,7 @@ $pfxFile = Join-Path $encDir 't.pfx'; [System.IO.File]::WriteAllBytes($pfxFile, 
 $certSnap = Join-Path $encDir 'cert'; New-Item -ItemType Directory -Path $certSnap -Force | Out-Null
 [System.IO.File]::WriteAllBytes((Join-Path $certSnap 'hostsnapshot_WKS-ACCT-017_20261001080000.hbx'), (Protect-SnapshotBytes -Data $zipBytes -Certificate (Get-EncryptionCertificate $cerFile)))
 & (Join-Path $root 'HostBadger.ps1') -Snapshot $certSnap -OutHtml (Join-Path $encDir 'cert.html') -SnapshotPfx $pfxFile -SnapshotPfxPassword (ConvertTo-SecureString 'pfx-pw' -AsPlainText -Force) *>&1 | Out-Null
-Assert-Equal @(Import-Csv (Join-Path $encDir 'cert.csv')).Count 340 'encryption: a certificate snapshot opens with the private key in -SnapshotPfx'
+Assert-Equal @(Import-Csv (Join-Path $encDir 'cert.csv')).Count 341 'encryption: a certificate snapshot opens with the private key in -SnapshotPfx'
 $encNoKey = & (Join-Path $root 'HostBadger.ps1') -Snapshot $certSnap -OutHtml (Join-Path $encDir 'nokey.html') *>&1 | Out-String
 Assert-True ($encNoKey -match 'private key is not available here') 'encryption: without the private key the snapshot is not read, and says why'
 $noKevHtml = [System.IO.File]::ReadAllText((Join-Path $hideOut 'show.html'))

@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Releases are numbered major.minor: a new minor for new features and fixes, a
 new major if the snapshot or the JSON Lines format ever breaks.
 
+## [3.6] - 2026-12-04
+### Added
+- **Bloatware and telemetry in the report.** A "Bloatware and telemetry" panel in the
+  dashboard lists, per host, the preinstalled apps and trials found (installed, provisioned
+  or program) and whether Windows diagnostic data is sent beyond the required level. A host
+  where the check could not run, was turned off by the policy or whose snapshot predates the
+  field says "not judged", never "none found". The overview JSON of the report gains
+  `privacy` per host; the JSON Lines host summary gains `bloatware_state`, `bloatware_count`,
+  `telemetry_state` and `telemetry_level`.
+- New check `telemetry_active` (248 checks in all, Low, category Privacy): the DiagTrack
+  service is not disabled and no policy keeps `AllowTelemetry` at 0 or 1. The collector reads
+  the policy value into `hardening.allowTelemetry` (read-only registry); the service comes from
+  the existing `services` section. The remediation profiles already carry the setting
+  (`-RemediationPrivacy`).
+
+### Fixed
+- `bloatware_installed` listed apps that were already removed. The per-user records of the
+  Store (`AppxAllUserStore`) outlive the removal of an app, so the collector now leaves out a
+  record whose `Path` is gone, or, when it has none, whose app is in the `Deprovisioned` list.
+  An app updated since its record was written (an older version in the key) is kept.
+
 ## [3.5] - 2026-12-02
 ### Added
 - **Eleven checks, 247 in all**, from a review of what the detections left out:

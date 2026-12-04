@@ -123,6 +123,12 @@
   "boot": {
     "secureBootEnabled": true,
     "firmware": "UEFI",
+    "secureBootServicing": {
+      "uefiCa2023Status": "Updated",
+      "uefiCa2023Capable": 2,
+      "uefiCa2023Error": null,
+      "availableUpdates": 16384
+    },
     "winRe": {
       "configured": true,
       "enabled": false,
@@ -144,7 +150,16 @@
     "lmCompatibilityLevel": 5,
     "noLmHash": 1,
     "restrictAnonymous": 1,
-    "restrictAnonymousSam": 1
+    "restrictAnonymousSam": 1,
+    "securityPropertiesAvailable": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7
+    ],
+    "restrictRemoteSam": "O:BAG:BAD:(A;;RC;;;BA)"
   },
   "network": {
     "smb1ServerEnabled": false,
@@ -249,7 +264,11 @@
   "powershell": {
     "scriptBlockLogging": 1,
     "moduleLogging": 1,
+    "moduleLoggingNames": [
+      "*"
+    ],
     "transcription": 1,
+    "transcriptionDir": "%ProgramData%\\PSTranscripts",
     "v2EngineVersion": "",
     "v2EngineFile": false,
     "v2ClrFile": false
@@ -469,6 +488,7 @@
       "enableVirtualization": 1
     },
     "wpadDisabled": 1,
+    "allowTelemetry": 1,
     "noAutoUpdate": 0,
     "enableSmartScreen": 1,
     "fileAssociations": [
@@ -3649,7 +3669,8 @@
       }
     ],
     "gppFiles": [],
-    "psHistory": []
+    "psHistory": [],
+    "devSecrets": []
   },
   "persistence": {
     "wmiConsumers": [],
@@ -3893,6 +3914,32 @@
     "officeTestMachine": [],
     "officeProfiles": [],
     "userHivesRead": 1,
+    "activeSetup": [
+      {
+        "component": "{89820200-ECBD-11cf-8B85-00AA005B4340}",
+        "stubPath": "C:\\Windows\\System32\\regsvr32.exe /s /n /i:U shell32.dll",
+        "executable": "C:\\Windows\\System32\\regsvr32.exe",
+        "inWindows": true,
+        "exists": null,
+        "signer": null,
+        "status": null
+      }
+    ],
+    "cmdAutoRun": [],
+    "screensavers": [],
+    "userProfilerEnv": [],
+    "psModulePath": [
+      {
+        "dir": "C:\\Program Files\\WindowsPowerShell\\Modules",
+        "exists": true,
+        "writableBy": []
+      },
+      {
+        "dir": "C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules",
+        "exists": true,
+        "writableBy": []
+      }
+    ],
     "runDialog": [
       {
         "user": "jsmith",
@@ -4132,5 +4179,39 @@
     "helloForBusiness": null,
     "firewallUserApps": [],
     "namedPipes": null
+  },
+  "eventIndicators": {
+    "securityLogCleared": {
+      "readable": true,
+      "windowDays": 90,
+      "count": 0,
+      "lastUtc": null
+    },
+    "systemLogCleared": {
+      "readable": true,
+      "windowDays": 90,
+      "count": 0,
+      "lastUtc": null
+    },
+    "defender": {
+      "readable": true,
+      "windowDays": 30,
+      "detections": 0,
+      "actionFailed": 0,
+      "protectionOff": 0,
+      "lastDetectionUtc": null,
+      "lastProtectionOffUtc": null
+    },
+    "serviceInstalls": {
+      "readable": true,
+      "windowDays": 30,
+      "total": 3,
+      "suspicious": []
+    }
+  },
+  "adcs": {
+    "installed": false,
+    "webEnrollment": false,
+    "cas": []
   }
 }

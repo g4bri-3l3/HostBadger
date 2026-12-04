@@ -51,6 +51,8 @@
       "shares",
       "dns",
       "surface",
+      "eventIndicators",
+      "adcs",
       "updatesPending"
     ],
     "collectionErrors": []
@@ -171,7 +173,13 @@
   },
   "boot": {
     "secureBootEnabled": null,
-    "firmware": "BIOS"
+    "firmware": "BIOS",
+    "secureBootServicing": {
+      "uefiCa2023Status": null,
+      "uefiCa2023Capable": null,
+      "uefiCa2023Error": null,
+      "availableUpdates": null
+    }
   },
   "credentialProtection": {
     "runAsPPL": null,
@@ -184,7 +192,13 @@
     "lmCompatibilityLevel": 2,
     "noLmHash": 0,
     "restrictAnonymous": 0,
-    "restrictAnonymousSam": 0
+    "restrictAnonymousSam": 0,
+    "securityPropertiesAvailable": [
+      1,
+      2,
+      5
+    ],
+    "restrictRemoteSam": null
   },
   "network": {
     "smb1ServerEnabled": true,
@@ -254,6 +268,18 @@
         "address": "0.0.0.0",
         "port": 161,
         "process": "snmp"
+      },
+      {
+        "protocol": "tcp",
+        "address": "0.0.0.0",
+        "port": 11434,
+        "process": "ollama"
+      },
+      {
+        "protocol": "tcp",
+        "address": "127.0.0.1",
+        "port": 2375,
+        "process": "dockerd"
       }
     ],
     "portProxy": [
@@ -367,7 +393,9 @@
   "powershell": {
     "scriptBlockLogging": null,
     "moduleLogging": null,
+    "moduleLoggingNames": [],
     "transcription": null,
+    "transcriptionDir": null,
     "v2EngineVersion": "2.0",
     "v2EngineFile": true,
     "v2ClrFile": true
@@ -882,6 +910,7 @@
       "enableVirtualization": 0
     },
     "wpadDisabled": 0,
+    "allowTelemetry": null,
     "noAutoUpdate": 1,
     "enableSmartScreen": 0,
     "fileAssociations": [
@@ -4159,6 +4188,34 @@
       "permissions": []
     },
     {
+      "name": "DiagTrack",
+      "displayName": "DiagTrack",
+      "startMode": "Auto",
+      "state": "Running",
+      "account": "LocalSystem",
+      "pathName": "C:\\Windows\\System32\\svchost.exe -k utcsvc -p",
+      "executable": "C:\\Windows\\System32\\svchost.exe",
+      "writableBy": [],
+      "ancestorControl": [],
+      "startableBy": [],
+      "permissionsRead": true,
+      "permissions": []
+    },
+    {
+      "name": "RemoteRegistry",
+      "displayName": "RemoteRegistry",
+      "startMode": "Auto",
+      "state": "Running",
+      "account": "NT AUTHORITY\\LocalService",
+      "pathName": "C:\\Windows\\system32\\svchost.exe -k localService -p",
+      "executable": "C:\\Windows\\system32\\svchost.exe",
+      "writableBy": [],
+      "ancestorControl": [],
+      "startableBy": [],
+      "permissionsRead": true,
+      "permissions": []
+    },
+    {
       "name": "VSS",
       "displayName": "VSS",
       "startMode": "Disabled",
@@ -4443,6 +4500,16 @@
         "kinds": [
           "plain-text SecureString (2)",
           "net use with a password (1)"
+        ]
+      }
+    ],
+    "devSecrets": [
+      {
+        "profile": "jsmith",
+        "kinds": [
+          "AWS access keys",
+          "Kubernetes credentials",
+          "npm token"
         ]
       }
     ]
@@ -4937,6 +5004,75 @@
       }
     ],
     "userHivesRead": 1,
+    "activeSetup": [
+      {
+        "component": "{89820200-ECBD-11cf-8B85-00AA005B4340}",
+        "stubPath": "C:\\Windows\\System32\\regsvr32.exe /s /n /i:U shell32.dll",
+        "executable": "C:\\Windows\\System32\\regsvr32.exe",
+        "inWindows": true,
+        "exists": null,
+        "signer": null,
+        "status": null
+      },
+      {
+        "component": "{0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9}",
+        "stubPath": "C:\\Users\\Public\\setup\\stub.exe /install",
+        "executable": "C:\\Users\\Public\\setup\\stub.exe",
+        "inWindows": false,
+        "exists": true,
+        "signer": null,
+        "status": "NotSigned"
+      }
+    ],
+    "cmdAutoRun": [
+      {
+        "scope": "machine",
+        "user": "",
+        "command": "C:\\ProgramData\\Contoso\\autorun.cmd"
+      }
+    ],
+    "screensavers": [
+      {
+        "user": "jsmith",
+        "path": "C:\\Users\\jsmith\\AppData\\Local\\Temp\\slides.scr",
+        "active": true,
+        "exists": true,
+        "signer": null,
+        "status": "NotSigned"
+      }
+    ],
+    "userProfilerEnv": [
+      {
+        "user": "jsmith",
+        "dll": "C:\\Users\\jsmith\\AppData\\Local\\prof\\hook.dll",
+        "exists": true,
+        "signer": null,
+        "status": "NotSigned"
+      }
+    ],
+    "psModulePath": [
+      {
+        "dir": "C:\\Program Files\\WindowsPowerShell\\Modules",
+        "exists": true,
+        "writableBy": []
+      },
+      {
+        "dir": "C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules",
+        "exists": true,
+        "writableBy": []
+      },
+      {
+        "dir": "C:\\Tools\\PSModules",
+        "exists": true,
+        "writableBy": [
+          {
+            "scope": "folder",
+            "sid": "S-1-5-11",
+            "rights": "Modify, Synchronize"
+          }
+        ]
+      }
+    ],
     "runDialog": [
       {
         "user": "jsmith",
@@ -5353,5 +5489,55 @@
         }
       ]
     }
+  },
+  "eventIndicators": {
+    "securityLogCleared": {
+      "readable": true,
+      "windowDays": 90,
+      "count": 2,
+      "lastUtc": "2026-09-26T02:14:00Z"
+    },
+    "systemLogCleared": {
+      "readable": true,
+      "windowDays": 90,
+      "count": 0,
+      "lastUtc": null
+    },
+    "defender": {
+      "readable": true,
+      "windowDays": 30,
+      "detections": 3,
+      "actionFailed": 1,
+      "protectionOff": 1,
+      "lastDetectionUtc": "2026-09-29T11:00:00Z",
+      "lastProtectionOffUtc": "2026-09-29T10:58:00Z"
+    },
+    "serviceInstalls": {
+      "readable": true,
+      "windowDays": 30,
+      "total": 6,
+      "suspicious": [
+        {
+          "name": "PSEXESVC",
+          "atUtc": "2026-09-27T01:20:00Z",
+          "reasons": [
+            "its program is on a network share (remote service creation)",
+            "its name is a remote execution tool's"
+          ]
+        },
+        {
+          "name": "WinUpdSvc",
+          "atUtc": "2026-09-28T09:00:00Z",
+          "reasons": [
+            "its program is in a folder users can write to"
+          ]
+        }
+      ]
+    }
+  },
+  "adcs": {
+    "installed": false,
+    "webEnrollment": false,
+    "cas": []
   }
 }

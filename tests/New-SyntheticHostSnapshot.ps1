@@ -228,7 +228,7 @@ $s = [ordered]@{
         winlogon = [ordered]@{ autoAdminLogon = '0'; defaultPasswordPresent = $false }
         interactiveLogon = [ordered]@{ inactivityTimeoutSecs = 900; legalNoticeTextSet = $true; legalNoticeCaptionSet = $true; dontDisplayLastUserName = 1; disableCad = 0 }
         uacExtra = [ordered]@{ enableInstallerDetection = 1; enableSecureUiaPaths = 1; promptOnSecureDesktop = 1; enableVirtualization = 1 }
-        wpadDisabled = 1; noAutoUpdate = 0; enableSmartScreen = 1
+        wpadDisabled = 1; allowTelemetry = 1; noAutoUpdate = 0; enableSmartScreen = 1
         # Script types open as text, the download tools are blocked outbound, programs don't run from USB.
         fileAssociations = @(foreach ($e in '.js', '.jse', '.vbs', '.vbe', '.wsf', '.wsh', '.hta', '.scr', '.bat', '.cmd', '.ps1', '.reg') { [ordered]@{ ext = $e; progId = 'txtfile'; openCommand = '%SystemRoot%\system32\NOTEPAD.EXE %1' } })
         scriptHostEnabled = $null
@@ -584,6 +584,7 @@ switch ($Scenario) {
         # A neglected host with no EDR on it at all.
         # WPAD left on and the WebClient (WebDAV) service enabled: two NTLM-capture / coercion vectors.
         $s.hardening.wpadDisabled = 0
+        $s.hardening.allowTelemetry = $null
         # Out of the box: .js, .vbs and .hta run on a double click, no tool is blocked outbound, USB programs run.
         $s.hardening.fileAssociations = @(
             [ordered]@{ ext = '.js'; progId = 'JSFile'; openCommand = '' }, [ordered]@{ ext = '.vbs'; progId = 'VBSFile'; openCommand = '' },
@@ -710,6 +711,8 @@ switch ($Scenario) {
         $lp.psModulePath = @($lp.psModulePath) + @([ordered]@{ dir = 'C:\Tools\PSModules'; exists = $true; writableBy = @((W 'folder' 'S-1-5-11' 'Modify, Synchronize')) })
         # The Remote Registry service left on, and what the event logs say: the Security log cleared
         # twice, a service from a network share, Defender detecting and switched off.
+        # Telemetry left at the Windows default: no AllowTelemetry policy and DiagTrack running.
+        $s.services = @($s.services) + @(Svc 'DiagTrack' 'C:\Windows\System32\svchost.exe -k utcsvc -p' 'C:\Windows\System32\svchost.exe')
         $s.services = @($s.services) + @(Svc 'RemoteRegistry' 'C:\Windows\system32\svchost.exe -k localService -p' 'C:\Windows\system32\svchost.exe' 'NT AUTHORITY\LocalService')
         $s.eventIndicators.securityLogCleared = [ordered]@{ readable = $true; windowDays = 90; count = 2; lastUtc = '2026-09-26T02:14:00Z' }
         $s.eventIndicators.defender = [ordered]@{ readable = $true; windowDays = 30; detections = 3; actionFailed = 1; protectionOff = 1; lastDetectionUtc = '2026-09-29T11:00:00Z'; lastProtectionOffUtc = '2026-09-29T10:58:00Z' }

@@ -609,6 +609,10 @@ $script:CheckCatalog = [ordered]@{
         Title = 'WPAD auto-discovery is not disabled'
         Description = 'Web Proxy Auto-Discovery is not turned off: DisableWpad is not 1 and the WinHTTP Web Proxy Auto-Discovery service (WinHttpAutoProxySvc) is not disabled. Clients keep looking for a "wpad" host through DNS, LLMNR, mDNS and NBT-NS, and whoever answers becomes their proxy and can capture or relay NTLM authentication.'
         Remediation = 'Set HKLM\SYSTEM\CurrentControlSet\Services\WinHttp\Parameters\DisableWpad = 1 (or disable the WinHttpAutoProxySvc service) where proxy auto-discovery is not used, and keep "wpad" in the DNS global query block list.' }
+    telemetry_active = @{ Category = 'Privacy'; Severity = 'Low'; Mitre = ''; Needs = @('hardening', 'services'); Roles = $script:AllRoles
+        Title = 'Windows diagnostic data (telemetry) is sent beyond the required level'
+        Description = 'The Connected User Experiences and Telemetry service (DiagTrack) is not disabled and no policy limits the diagnostic data to the required level: AllowTelemetry is not set (Windows then sends its default, which includes optional data on most editions) or it is 2 (enhanced) or 3 (optional). Diagnostic data leaves the host for Microsoft and can include device, app and usage details; the report shows the level found. It is information about what the host sends, not a vulnerability. Low.'
+        Remediation = 'Set the policy Computer Configuration > Administrative Templates > Windows Components > Data Collection and Preview Builds > Allow Diagnostic Data to "Send required diagnostic data" (AllowTelemetry = 1), or 0 on Enterprise, Education and Server where "Diagnostic data off" is wanted. The remediation profiles (-RemediationPrivacy) include it; disabling the DiagTrack service is an organizational choice (Windows Update for Business reports and Endpoint analytics stop receiving data).' }
     bloatware_installed = @{ Category = 'Software'; Severity = 'Low'; Mitre = 'T1176'; Needs = @('appx', 'software'); Roles = @('workstation', 'server')
         Title = 'Preinstalled games, consumer apps or antivirus trials'
         Description = 'Store apps and programs that a managed business device rarely needs are installed or provisioned for new users: preinstalled games (Candy Crush, Solitaire, Xbox), consumer apps (TikTok, Spotify, Disney+, Netflix, Clipchamp, Bing News), and third-party antivirus trials (McAfee, Norton) that compete with Microsoft Defender and expire. Each is more code that updates on its own schedule, talks to the internet and can carry vulnerabilities; an expired antivirus trial can leave Defender in passive mode. The list is curated in lib\Checks.ps1 (OEM driver and firmware utilities are left out on purpose). Low.'
@@ -1195,6 +1199,7 @@ $script:CheckAttacks = [ordered]@{
     wdigest_cleartext = 'Clear-text password theft: LSASS keeps the passwords of logged-on users in clear text, and mimikatz (sekurlsa::wdigest) reads them.'
     webclient_webdav_enabled = 'Authentication coercion and NTLM relay: an attacker makes the host authenticate over HTTP (WebDAV, PetitPotam) and relays it to LDAP or AD CS, which SMB signing does not stop.'
     winrm_insecure_auth = 'Credential capture and remote abuse: Basic or Digest authentication and unencrypted WinRM traffic expose credentials in the path, and RunAs credentials stored for plugins can be reused.'
+    telemetry_active = 'Data leaves the host: device and usage details go to the vendor beyond what the organization decided to share, which matters for privacy rules and for networks that must not send data out.'
     bloatware_installed = 'Larger attack surface: preinstalled apps and trials update on their own schedule, reach the internet and carry their own vulnerabilities (games and adware have shipped remote code execution flaws), and an expired third-party antivirus can leave Defender in passive mode.'
     brave_policy_gaps = 'Browser-based attacks: phishing, malicious downloads, risky extensions or weakened browser protections that the Chrome STIG policies would prevent, and Tor windows that reach the internet past the proxy and network monitoring.'
     script_files_execute_on_open = 'Malware delivery by phishing: a .js, .vbs, .wsf or .hta attachment or download runs with the user''s rights as soon as it is double-clicked, typically to download and start ransomware or a loader.'
@@ -4489,18 +4494,12 @@ function Invoke-BaselineChecks {
         }
     }
     if (& $can 'bloatware_installed') {
-        $hits = New-Object System.Collections.Generic.List[string]
-        foreach ($b in $script:BloatwareApps) {
-            $pk = @(if ($b.Appx) { @($S.appx | Where-Object { $_ -and "$($_.name)" -match $b.Appx }) })
-            $pg = @(if ($b.Program) { @($S.software | Where-Object { $_ -and "$($_.name)" -match $b.Program }) })
-            if ($pk.Count -eq 0 -and $pg.Count -eq 0) { continue }
-            $where = @()
-            if (@($pk | Where-Object { [int]$_.users -gt 0 }).Count) { $where += 'installed' }
-            if (@($pk | Where-Object { $_.provisioned -eq $true }).Count) { $where += 'provisioned for new users' }
-            if ($pg.Count) { $where += 'program' }
-            $hits.Add("$($b.Label) ($($where -join ', '))")
-        }
+        $hits = @(Get-BloatwareHits $S)
         if ($hits.Count -gt 0) { Add-Finding -Type 'bloatware_installed' -Object 'preinstalled apps' -Found "$($hits.Count) found" -Expected 'none' -Detail "$($hits -join '; ')." }
+    }
+    if (& $can 'telemetry_active') {
+        $tel = Get-TelemetryState $S
+        if ($tel.State -eq 'active') { Add-Finding -Type 'telemetry_active' -Object 'Windows diagnostic data' -Found $tel.Text -Expected 'Required only (AllowTelemetry = 1) or the DiagTrack service disabled' -Detail "$($tel.Text); DiagTrack service $($tel.Service)." }
     }
     # Fields added in 1.3: a snapshot that predates them is not judged on them.
     if ((& $can 'script_files_execute_on_open') -and $h -and $null -ne $h.fileAssociations) {
@@ -6156,6 +6155,61 @@ function Invoke-BrowserExtensionChecks {
     }
 }
 
+function Get-BloatwareHits {
+    # The preinstalled apps and trials ($script:BloatwareApps) a snapshot shows, one "Label (where)" each.
+    param($S)
+    $hits = New-Object System.Collections.Generic.List[string]
+    foreach ($b in $script:BloatwareApps) {
+        $pk = @(if ($b.Appx) { @($S.appx | Where-Object { $_ -and "$($_.name)" -match $b.Appx }) })
+        $pg = @(if ($b.Program) { @($S.software | Where-Object { $_ -and "$($_.name)" -match $b.Program }) })
+        if ($pk.Count -eq 0 -and $pg.Count -eq 0) { continue }
+        $where = @()
+        if (@($pk | Where-Object { [int]$_.users -gt 0 }).Count) { $where += 'installed' }
+        if (@($pk | Where-Object { $_.provisioned -eq $true }).Count) { $where += 'provisioned for new users' }
+        if ($pg.Count) { $where += 'program' }
+        $hits.Add("$($b.Label) ($($where -join ', '))")
+    }
+    return $hits.ToArray()
+}
+
+function Get-TelemetryState {
+    # What Windows diagnostic data does on a host: State 'active' (the DiagTrack service is not disabled
+    # and no policy keeps the level at required or below), 'limited' (the service runs but the policy
+    # is 0 or 1), 'off' (service disabled) or 'unknown' (a snapshot without the fields). Text says the
+    # level found, Service how the service stands.
+    param($S)
+    $h = $S.hardening
+    if (-not $h -or -not $h.PSObject.Properties['allowTelemetry'] -or -not @($S.services | Where-Object { $_ }).Count) {
+        return [PSCustomObject]@{ State = 'unknown'; Text = ''; Service = ''; Level = $null }
+    }
+    $lv = if ($null -ne $h.allowTelemetry) { [int]$h.allowTelemetry } else { $null }
+    $names = @{ 0 = 'diagnostic data off (security)'; 1 = 'required diagnostic data only'; 2 = 'enhanced diagnostic data'; 3 = 'optional (full) diagnostic data' }
+    $txt = if ($null -eq $lv) { 'AllowTelemetry not set (Windows default level, optional data included)' } elseif ($names.ContainsKey($lv)) { "AllowTelemetry = $lv ($($names[$lv]))" } else { "AllowTelemetry = $lv" }
+    $svc = @($S.services | Where-Object { $_ -and "$($_.name)" -eq 'DiagTrack' }) | Select-Object -First 1
+    $svcText = if ($svc) { "$($svc.state), start mode $($svc.startMode)" } else { 'not present' }
+    $off = (-not $svc) -or "$($svc.startMode)" -eq 'Disabled'
+    $state = if ($off) { 'off' } elseif ($null -ne $lv -and $lv -le 1) { 'limited' } else { 'active' }
+    return [PSCustomObject]@{ State = $state; Text = $txt; Service = $svcText; Level = $lv }
+}
+
+function Get-PrivacyStatus {
+    # The "bloatware and telemetry" line of a host for the report: from the same functions the checks use,
+    # and never clean when the check could not be judged (not evaluated, turned off by the policy, or a
+    # role it does not apply to).
+    param($Snapshot, $NotEvaluated, $PolicyOff)
+    $role = Get-SnapshotRole $Snapshot
+    $notJudged = @(@($NotEvaluated | ForEach-Object { "$($_.Type)" }) + @($PolicyOff | ForEach-Object { "$_" }))
+    $bloat = [PSCustomObject]@{ State = 'unknown'; Count = 0; Items = @() }
+    if ($script:CheckCatalog['bloatware_installed'].Roles -notcontains $role) { $bloat.State = 'na' }
+    elseif ($notJudged -notcontains 'bloatware_installed') {
+        $items = @(Get-BloatwareHits $Snapshot)
+        $bloat = [PSCustomObject]@{ State = $(if ($items.Count) { 'found' } else { 'none' }); Count = $items.Count; Items = $items }
+    }
+    $tel = [PSCustomObject]@{ State = 'unknown'; Text = ''; Service = ''; Level = $null }
+    if ($notJudged -notcontains 'telemetry_active') { $tel = Get-TelemetryState $Snapshot }
+    return [PSCustomObject]@{ Bloatware = $bloat; Telemetry = $tel }
+}
+
 function Invoke-HostAnalysis {
     # One host, from its snapshot to the row the report shows (score filled in later, after the fleet
     # checks and the exceptions). Runs in HostBadger.ps1 or in a worker of Invoke-HostAnalysisParallel.
@@ -6185,6 +6239,7 @@ function Invoke-HostAnalysis {
         PolicyOff    = @($r.PolicyOff)
         E8           = Get-E8Maturity -Role (Get-SnapshotRole $s) -Findings $r.Findings -NotEvaluated $r.NotEvaluated -Off (@($r.Off) + @($r.PolicyOff)) -StigByType $r.StigByType -SkipStig $SkipStig -Office ([bool]($s.hardening.officeInstalled -eq $true -or ($s.stig -and $s.stig.products.office -eq $true)))
         Acn          = $null
+        Privacy      = Get-PrivacyStatus -Snapshot $s -NotEvaluated $r.NotEvaluated -PolicyOff $r.PolicyOff
         Software     = @($s.software | Where-Object { $_ })
         AccountMix   = Get-LocalAccountMix $s
         UpdatesSource = $(if ($s.updatesPending) { "$($s.updatesPending.source)" } else { '' })

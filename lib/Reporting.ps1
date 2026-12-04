@@ -230,6 +230,13 @@ function Export-FindingsJsonl {
             $o['e8_levels'] = $lv
             $o['e8_capped'] = [string[]]@($h.E8.Keys | Where-Object { $h.E8[$_].Capped })
         }
+        # Bloatware and telemetry: found / none / na / unknown, never "none" for what could not be judged.
+        if ($h.Privacy) {
+            $o['bloatware_state'] = "$($h.Privacy.Bloatware.State)"
+            $o['bloatware_count'] = [int]$h.Privacy.Bloatware.Count
+            $o['telemetry_state'] = "$($h.Privacy.Telemetry.State)"
+            $o['telemetry_level'] = $(if ($null -ne $h.Privacy.Telemetry.Level) { [int]$h.Privacy.Telemetry.Level } else { $null })
+        }
         # Recent attacks (data\recent-attacks.json): the vectors a check of this host reports something
         # for, and how many of them could be judged at all on it. Exposed is the condition, not the
         # attack.
@@ -388,6 +395,12 @@ function ConvertTo-ReportSummaryJson {
                 stigEvaluated = [int]$hostItem.StigEvaluated; stig = $stig
                 updatesSource = "$($hostItem.UpdatesSource)"
                 e8 = $e8.ToArray(); acn = $acn
+                privacy = $(if ($hostItem.Privacy) {
+                        [ordered]@{
+                            bloatware = [ordered]@{ state = "$($hostItem.Privacy.Bloatware.State)"; count = [int]$hostItem.Privacy.Bloatware.Count; items = [string[]]@($hostItem.Privacy.Bloatware.Items) }
+                            telemetry = [ordered]@{ state = "$($hostItem.Privacy.Telemetry.State)"; level = $(if ($null -ne $hostItem.Privacy.Telemetry.Level) { [int]$hostItem.Privacy.Telemetry.Level } else { $null }); text = "$($hostItem.Privacy.Telemetry.Text)"; service = "$($hostItem.Privacy.Telemetry.Service)" }
+                        }
+                    } else { $null })
                 recentAttacks = $(
                     $raH = @(Get-RecentAttackCoverage -Hosts @($hostItem) -Findings $mine)
                     [ordered]@{
@@ -732,6 +745,25 @@ function Get-DashboardHtml {
         # so the dashboard stays short enough to scan.
         $raHead = "$($raExposed.Count) exposed, $($raOk.Count) nothing found$(if ($raBlind.Count) { ", $($raBlind.Count) not judged" })"
         & $w "<div class='dash-panel'><details class='dash-fold'><summary><div class='dash-panel-head'>$(Get-RingSvg -Percent $pR -Big "$($raOk.Count)/$raJudged")<div><div class='dash-panel-title'>Protection against recent attacks</div><div class='meta'>$raHead</div></div></div></summary><div class='meta'>The vectors most reported between 2022 and 2026 ($($raCov.Count) of them, from <code>data\recent-attacks.json</code>) against the checks that look for the condition each one needs. <b>Exposed</b> means that condition is on the host, not that the attack happened; only the checks that look for the condition itself decide, and one that merely makes the vector worse is listed as context. <b>Nothing found</b> is not a guarantee: a snapshot shows configuration, not behaviour.</div><table class='dash-table'>$($raRows -join '')</table></details></div>"
+    }
+    # Bloatware and telemetry per host (Get-PrivacyStatus): information, next to the findings of the same
+    # two checks. A host a check could not judge says so instead of looking clean.
+    $prHosts = @($hostsArr | Where-Object { $_.Privacy })
+    if ($prHosts.Count) {
+        $prRows = @()
+        $prBloat = 0; $prTel = 0
+        foreach ($ph in $prHosts) {
+            $b = $ph.Privacy.Bloatware; $t = $ph.Privacy.Telemetry
+            if ($b.State -eq 'found') { $prBloat++ }
+            if ($t.State -eq 'active') { $prTel++ }
+            $bText = switch ($b.State) { 'found' { "$($b.Count) app(s) or trial(s)" } 'none' { 'none found' } 'na' { 'not applicable (domain controller)' } default { 'not judged' } }
+            $tText = switch ($t.State) { 'active' { 'active' } 'limited' { 'required data only' } 'off' { 'off (service disabled)' } default { 'not judged' } }
+            $bDetail = if ($b.State -eq 'found') { "<div class='meta'>$(& $H (@($b.Items) -join '; '))</div>" } else { '' }
+            $tDetail = if ($t.Text) { "<div class='meta'>$(& $H $t.Text); service $(& $H $t.Service)</div>" } else { '' }
+            $prRows += "<tr><td>$(& $H $ph.Name)</td><td>$(& $H $bText)$bDetail</td><td>$(& $H $tText)$tDetail</td></tr>"
+        }
+        $prHead = "bloatware on $prBloat of $($prHosts.Count) host(s), telemetry active on $prTel"
+        & $w "<div class='dash-panel'><details class='dash-fold'><summary><div class='dash-panel-head'><div><div class='dash-panel-title'>Bloatware and telemetry</div><div class='meta'>$prHead</div></div></div></summary><div class='meta'>Preinstalled apps and trials found on the host, and whether Windows diagnostic data is sent beyond the required level (policy AllowTelemetry and the DiagTrack service). Information about the host, not a vulnerability: the same two checks (<code>bloatware_installed</code>, <code>telemetry_active</code>) report them as Low findings. <b>Not judged</b> means the check could not run or was turned off, not that the host is clean.</div><div class='table-wrap'><table><tr><th>Host</th><th>Bloatware</th><th>Telemetry</th></tr>$($prRows -join '')</table></div></details></div>"
     }
     # NIS2 in Italy: the ACN basic measures a host shows (Get-AcnStatus, per host). A requirement tied to
     # several rows (one per group of checks) counts once: not met when one row is not met on a host.

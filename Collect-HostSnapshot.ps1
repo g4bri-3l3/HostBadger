@@ -86,7 +86,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:CollectorVersion = '3.5'
+$script:CollectorVersion = '3.6'
 $script:SchemaVersion = 1
 $script:Errors = New-Object System.Collections.Generic.List[object]
 $script:Sections = New-Object System.Collections.Generic.List[string]
@@ -2648,6 +2648,8 @@ $hardening = Invoke-Section 'hardening' {
             enableVirtualization  = Get-RegValue $sysPol 'EnableVirtualization'
         }
         wpadDisabled             = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\WinHttp\Parameters' 'DisableWpad'
+        # Diagnostic data level set by policy (0 security, 1 required, 2 enhanced, 3 optional); $null = not set.
+        allowTelemetry           = Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
         noAutoUpdate             = Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate'
         enableSmartScreen        = Get-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableSmartScreen'
         eventLogs                = $logs
@@ -2827,17 +2829,29 @@ $sqlServer = Invoke-Section 'sqlServer' {
 # ------------------------------------------------------------------ Store apps
 # The Store (AppX) packages: provisioned for new users (Applications) and installed for each user
 # profile, from the AppxAllUserStore registry key, read only. Only the package name and how many
-# profiles have it are kept, not the user SIDs.
+# profiles have it are kept, not the user SIDs. A record outlives the removal of its app, so one
+# whose files are gone is left out: the app is not there. The record's Path (the package manifest)
+# when it has one; a record without one (the version in it can be older than the installed app, so
+# its folder name proves nothing) only when the app is in the Deprovisioned list (Name_PublisherId).
 $appx = Invoke-Section 'appx' {
     $root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore'
+    $deprov = @{}
+    foreach ($k in @(Get-ChildItem -LiteralPath "$root\Deprovisioned" -ErrorAction SilentlyContinue)) { $deprov[$k.PSChildName] = $true }
+    $gone = {
+        param($Key)
+        $p = "$((Get-ItemProperty -LiteralPath $Key.PSPath -ErrorAction SilentlyContinue).Path)"
+        if ($p) { return (-not (Test-Path -LiteralPath $p)) }
+        $parts = $Key.PSChildName.Split('_')
+        return ($parts.Count -ge 2 -and $deprov.ContainsKey("$($parts[0])_$($parts[-1])"))
+    }
     $prov = @{}
-    foreach ($k in @(Get-ChildItem -LiteralPath "$root\Applications" -ErrorAction SilentlyContinue)) { $prov[$k.PSChildName.Split('_')[0]] = $true }
+    foreach ($k in @(Get-ChildItem -LiteralPath "$root\Applications" -ErrorAction SilentlyContinue)) { if (-not (& $gone $k)) { $prov[$k.PSChildName.Split('_')[0]] = $true } }
     $users = @{}
     foreach ($u in @(Get-ChildItem -LiteralPath $root -ErrorAction Stop | Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' })) {
         $seen = @{}
         foreach ($k in @(Get-ChildItem -LiteralPath $u.PSPath -ErrorAction SilentlyContinue)) {
             $n = $k.PSChildName.Split('_')[0]
-            if ($seen.ContainsKey($n)) { continue }
+            if ($seen.ContainsKey($n) -or (& $gone $k)) { continue }
             $seen[$n] = $true
             $users[$n] = 1 + $(if ($users.ContainsKey($n)) { $users[$n] } else { 0 })
         }
